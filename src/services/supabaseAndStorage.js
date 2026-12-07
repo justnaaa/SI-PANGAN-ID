@@ -24,6 +24,7 @@ export function initSupabaseAndStorageService() {
         let liveSyncStarted = false;
         let liveRealtimeChannel = null;
         let livePollTimer = null;
+        let hasCompletedInitialPull = false;
 
         // Standar Konsumsi Pangan Bapanas (Badan Pangan Nasional) per Jiwa per Bulan
         const BAPANAS_STANDARDS_PER_CAPITA_MONTH = {
@@ -422,6 +423,101 @@ export function initSupabaseAndStorageService() {
             }
         }
 
+        function playOrderNotificationChime() {
+            try {
+                const AudioCtx = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const now = ctx.currentTime;
+                [587.33, 880].forEach((freq, idx) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+                    gain.gain.setValueAtTime(0.08, now + idx * 0.11);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.22);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now + idx * 0.11);
+                    osc.stop(now + idx * 0.11 + 0.23);
+                });
+            } catch (e) {
+                // Abaikan jika browser memblokir autoplay audio sebelum interaksi pengguna
+            }
+        }
+
+        function captureLiveDiffSnapshot() {
+            const txs = Array.isArray(window.appState?.transactions) ? window.appState.transactions : [];
+            const members = Array.isArray(window.appState?.members) ? window.appState.members : [];
+            return {
+                txStatusMap: new Map(txs.filter(t => t && t.id).map(t => [t.id, t.orderStatus || ''])),
+                memberSurplusMap: new Map(members.filter(m => m && m.sid).map(m => [m.sid, Boolean(m.surplusNotified)]))
+            };
+        }
+
+        function notifyLiveOrderChanges(snapshot) {
+            if (!hasCompletedInitialPull || !snapshot) return;
+            const activeSid = window.appState?.activeUserSid;
+            const activeRole = window.appState?.activeRole;
+            if (!activeSid || window.appState?.isAdminLoggedIn) return;
+
+            const txs = Array.isArray(window.appState?.transactions) ? window.appState.transactions : [];
+            const members = Array.isArray(window.appState?.members) ? window.appState.members : [];
+
+            if (activeRole === 'PRODUSEN') {
+                const newIncoming = txs.filter(t =>
+                    t && t.id && !t.isInvalidSelfBuying &&
+                    t.producerSid === activeSid &&
+                    t.orderStatus === 'MENUNGGU_KONFIRMASI' &&
+                    !snapshot.txStatusMap.has(t.id)
+                );
+                if (newIncoming.length > 0) {
+                    playOrderNotificationChime();
+                    try { if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate([180, 80, 180]); } catch (e) {}
+                    if (typeof showToast === 'function') {
+                        const first = newIncoming[0];
+                        showToast(
+                            'Pesanan Baru Masuk!',
+                            newIncoming.length === 1
+                                ? `${first.consumerName || 'Warga'} memesan ${first.quantityKg} Kg ${first.commodity}. Buka tab Lapak atau Pesanan untuk menyiapkan panen.`
+                                : `${newIncoming.length} pesanan baru masuk menunggu disiapkan di kebun Anda.`,
+                            'warning'
+                        );
+                    }
+                }
+                const me = members.find(m => m.sid === activeSid);
+                if (me && me.surplusNotified && !snapshot.memberSurplusMap.get(activeSid) && typeof showToast === 'function') {
+                    showToast('Notifikasi Surplus Panen!', me.surplusNotifiedMsg || 'Admin RT 13 mengirim sinyal surplus panen untuk kebun Anda.', 'info');
+                }
+            } else if (activeRole === 'KONSUMEN') {
+                const newlyReady = txs.filter(t =>
+                    t && t.id && !t.isInvalidSelfBuying &&
+                    t.consumerSid === activeSid &&
+                    t.orderStatus === 'SIAP_DIAMBIL' &&
+                    snapshot.txStatusMap.get(t.id) !== 'SIAP_DIAMBIL'
+                );
+                if (newlyReady.length > 0) {
+                    playOrderNotificationChime();
+                    try { if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate([120, 60, 120]); } catch (e) {}
+                    if (typeof showToast === 'function') {
+                        const first = newlyReady[0];
+                        showToast('Pesanan Siap Diambil!', `${first.commodity} (${first.quantityKg} Kg) dari ${first.producerName} siap diambil atau diantar.`, 'success');
+                    }
+                    return;
+                }
+                const newlyDone = txs.filter(t =>
+                    t && t.id && !t.isInvalidSelfBuying &&
+                    t.consumerSid === activeSid &&
+                    t.orderStatus === 'SELESAI_LUNAS' &&
+                    snapshot.txStatusMap.has(t.id) &&
+                    snapshot.txStatusMap.get(t.id) !== 'SELESAI_LUNAS'
+                );
+                if (newlyDone.length > 0 && typeof showToast === 'function') {
+                    showToast('Pesanan Selesai & Lunas', `Pesanan ${newlyDone[0].commodity} (${newlyDone[0].id}) telah selesai diproses.`, 'success');
+                }
+            }
+        }
+
         function updateSupabaseStatusUi(isConnected) {
             const statusDot = document.getElementById('supabaseStatusDot');
             const statusText = document.getElementById('supabaseStatusText');
@@ -500,8 +596,10 @@ export function initSupabaseAndStorageService() {
                 window.addEventListener('online', () => { checkForCloudUpdates(); });
                 window.addEventListener('storage', (evt) => {
                     if (evt && evt.key === LOCAL_STORAGE_KEY && evt.newValue) {
+                        const snapshot = captureLiveDiffSnapshot();
                         loadSavedLocalState();
                         if (typeof window.renderAll === 'function') window.renderAll();
+                        notifyLiveOrderChanges(snapshot);
                     }
                 });
             }
@@ -613,10 +711,12 @@ export function initSupabaseAndStorageService() {
 
                     const incomingSignature = JSON.stringify(data.payload);
                     if (!options.force && !showNotification && lastSyncedSignature && incomingSignature === lastSyncedSignature) {
+                        hasCompletedInitialPull = true;
                         return;
                     }
                     lastSyncedSignature = incomingSignature;
 
+                    const diffSnapshot = captureLiveDiffSnapshot();
                     const p = data.payload;
                     if (Array.isArray(p.members) && p.members.length >= 40) {
                         p.members.forEach((m, idx) => {
@@ -658,15 +758,19 @@ export function initSupabaseAndStorageService() {
                     }
                     saveStateToLocal();
                     renderAll();
+                    notifyLiveOrderChanges(diffSnapshot);
+                    hasCompletedInitialPull = true;
                     if (showNotification) {
                         showToast('Data Ditarik dari Supabase!', `Berhasil memuat ${window.appState.members.length} KK dan ${window.appState.transactions.length} Transaksi dari Cloud Supabase.`, 'success');
                     }
                 } else if (!error) {
+                    hasCompletedInitialPull = true;
                     await syncAllDataToSupabaseNow(showNotification);
                 }
             } catch (err) {
                 console.warn('[Supabase Pull]', err);
             } finally {
+                hasCompletedInitialPull = true;
                 isCloudPullInFlight = false;
             }
         }

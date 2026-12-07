@@ -114,7 +114,12 @@ test('Auto-sync Supabase: pull hanya merender ulang saat payload berubah & Realt
         window.SIPANGAN_OFFLINE_MODE = false;
 
         let renderCount = 0;
+        const toasts = [];
         window.renderAll = () => { renderCount++; };
+        window.showToast = (title, msg, type) => { toasts.push({ title, msg, type }); };
+        window.appState.activeUserSid = 'SID-RT13-006';
+        window.appState.activeRole = 'PRODUSEN';
+        window.appState.isAdminLoggedIn = false;
 
         const cloudRow = {
             state_key: 'RT13_YOSOMULYO_MAIN',
@@ -162,9 +167,19 @@ test('Auto-sync Supabase: pull hanya merender ulang saat payload berubah & Realt
         await window.pullDataFromSupabaseNow(false);
         assert.equal(renderCount, 1);
 
-        // Simulasikan user lain menambah transaksi baru di cloud lalu event Realtime masuk
+        // Simulasikan user lain (konsumen) memesan ke Pak Joko (SID-RT13-006) lalu event Realtime masuk
         const remotePayload = JSON.parse(JSON.stringify(cloudRow.payload));
-        remotePayload.transactions.unshift({ id: 'TX-REMOTE-999', subtotal: 25000, status: 'TERVERIFIKASI_SINGLE_ID' });
+        remotePayload.transactions.unshift({
+            id: 'TX-REMOTE-999',
+            producerSid: 'SID-RT13-006',
+            consumerSid: 'SID-RT13-011',
+            consumerName: 'Ibu Siti Aminah',
+            commodity: 'Ikan Lele Segar (Bioflok Kolam RT 13)',
+            quantityKg: 2,
+            subtotal: 44000,
+            orderStatus: 'MENUNGGU_KONFIRMASI',
+            status: 'TERVERIFIKASI_SINGLE_ID'
+        });
         cloudRow.payload = remotePayload;
         cloudRow.updated_at = '2026-12-07T05:01:00.000Z';
 
@@ -172,6 +187,7 @@ test('Auto-sync Supabase: pull hanya merender ulang saat payload berubah & Realt
         await new Promise(r => setTimeout(r, 20));
         assert.equal(renderCount, 2); // UI otomatis ter-render ulang tanpa refresh halaman
         assert.equal(window.appState.transactions[0].id, 'TX-REMOTE-999');
+        assert.equal(toasts.some(t => t.title === 'Pesanan Baru Masuk!'), true); // Toast notifikasi muncul otomatis untuk Produsen
 
         // Push perubahan lokal kembali ke Supabase
         await window.syncAllDataToSupabaseNow(false);
