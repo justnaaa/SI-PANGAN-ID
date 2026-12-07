@@ -313,22 +313,22 @@
          TOP BAR HEADER (Hanya tampil setelah pengguna berhasil Login)
          ========================================================================= -->
     <header id="mainAppHeader"
-        class="hidden no-print sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-stone-200/80 px-2.5 sm:px-6 py-2.5 transition-all duration-200 w-full">
-        <div class="max-w-7xl mx-auto flex items-center justify-between gap-1.5 sm:gap-4 min-w-0 w-full">
+        class="hidden no-print sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-stone-200/80 px-2 sm:px-6 py-2.5 transition-all duration-200 w-full overflow-x-hidden">
+        <div class="max-w-7xl mx-auto flex items-center justify-between gap-1 sm:gap-4 min-w-0 w-full">
             <!-- Left: Mobile Toggle & Brand -->
-            <div class="flex items-center gap-1.5 sm:gap-3 shrink-0 min-w-0">
+            <div class="flex items-center gap-1 sm:gap-3 shrink-0 min-w-0">
                 <button onclick="toggleMobileSidebar()"
-                    class="lg:hidden p-2 -ml-1 rounded-lg text-stone-600 hover:bg-stone-100 hover:text-stone-900 focus:outline-none transition-colors"
+                    class="lg:hidden p-1.5 sm:p-2 -ml-1 rounded-lg text-stone-600 hover:bg-stone-100 hover:text-stone-900 focus:outline-none transition-colors shrink-0"
                     aria-label="Buka Menu Navigasi">
                     <i class="fa-solid fa-bars text-base"></i>
                 </button>
                 <div class="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-                    <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-forest-800 text-white flex items-center justify-center shadow-xs shrink-0">
-                        <i class="fa-solid fa-seedling text-sm text-forest-300"></i>
+                    <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-xl bg-forest-800 text-white flex items-center justify-center shadow-xs shrink-0">
+                        <i class="fa-solid fa-seedling text-xs sm:text-sm text-forest-300"></i>
                     </div>
                     <div class="min-w-0">
                         <div class="flex items-center gap-1 sm:gap-2">
-                            <span class="serif-heading font-bold text-sm sm:text-lg tracking-tight text-forest-900 leading-none truncate">SI-PANGAN ID</span>
+                            <span class="serif-heading font-bold text-[13px] sm:text-lg tracking-tight text-forest-900 leading-none whitespace-nowrap">SI-PANGAN ID</span>
                         </div>
                         <p class="text-[10px] sm:text-[11px] text-stone-500 hidden md:block leading-none mt-1 truncate">
                             RT 13 RW 05 Kelurahan Yosomulyo • Kota Metro</p>
@@ -337,23 +337,23 @@
             </div>
 
             <!-- Right: Logged-in User Identity, Pasar Induk Bapanas, & Always-Visible Logout Button -->
-            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div class="flex items-center gap-1 sm:gap-2 min-w-0 justify-end">
                 <button type="button" onclick="openModal('modalPasarIndukBapanas')"
-                    class="hidden xs:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-all cursor-pointer shadow-2xs"
+                    class="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-all cursor-pointer shadow-2xs shrink-0"
                     title="Daftar Patokan Harga Pangan Pasar Induk & Bapanas">
                     <i class="fa-solid fa-scale-balanced text-amber-700 text-xs"></i>
-                    <span class="hidden md:inline">Harga Pasar Induk</span>
+                    <span>Harga Pasar Induk</span>
                 </button>
 
                 <button onclick="switchTab('tab-sid')" id="headerActiveUserBtn"
-                    class="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border text-xs font-bold transition-all bg-stone-50 border-stone-200 text-stone-800 hover:bg-stone-100 cursor-pointer"
+                    class="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-bold transition-all bg-stone-50 border-stone-200 text-stone-800 hover:bg-stone-100 cursor-pointer min-w-0 shrink"
                     title="Lihat Profile Saya">
                     <i class="fa-solid fa-circle-user text-forest-700 text-xs shrink-0"></i>
-                    <span id="headerActiveUserLabel" class="truncate max-w-[115px] xs:max-w-[145px] sm:max-w-[230px]">Pengguna (Konsumen)</span>
+                    <span id="headerActiveUserLabel" class="truncate max-w-[92px] sm:max-w-[230px]">Pengguna (Konsumen)</span>
                 </button>
 
                 <button id="headerLogoutBtn" type="button" onclick="logoutCitizenAccount()"
-                    class="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-bold transition-all cursor-pointer shrink-0 shadow-2xs z-10"
+                    class="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] sm:text-xs font-bold transition-all cursor-pointer shrink-0 shadow-2xs z-10"
                     title="Keluar ke Halaman Login">
                     <i class="fa-solid fa-right-from-bracket text-rose-600 text-xs"></i>
                     <span>Keluar</span>
