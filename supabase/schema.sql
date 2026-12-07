@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS public.transaksi_pangan (
         'TERVERIFIKASI_ANTAR_WILAYAH',
         'TERVERIFIKASI_MBG_KOPERASI',
         'TERPENUHI_LOKAL',
+        'TERDISTRIBUSI_BANTUAN',
         'DIBATALKAN'
     )),
     -- Status pemrosesan alur pesanan (workflow dinamis)

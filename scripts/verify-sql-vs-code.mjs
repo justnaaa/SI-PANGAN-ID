@@ -104,6 +104,7 @@ const codeStatuses = [
     'TERVERIFIKASI_ANTAR_WILAYAH',
     'TERVERIFIKASI_MBG_KOPERASI',
     'TERPENUHI_LOKAL',
+    'TERDISTRIBUSI_BANTUAN',
     'DIBATALKAN'
 ];
 for (const s of codeStatuses) {
