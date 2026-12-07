@@ -1140,6 +1140,7 @@ export function initAuthAndRoleController() {
             }
 
             saveStateToLocal();
+            if (typeof window.syncAllDataToSupabaseNow === 'function') window.syncAllDataToSupabaseNow(false);
             syncAuthGateVisibility();
             setActiveRole(role);
             switchTab('tab-sid');
@@ -1178,6 +1179,7 @@ export function initAuthAndRoleController() {
             window.appState.isAdminLoggedIn = false;
             window.appState.activeRole = 'KONSUMEN';
             saveStateToLocal();
+            if (typeof window.syncAllDataToSupabaseNow === 'function') window.syncAllDataToSupabaseNow(false);
             syncAuthGateVisibility();
             window.scrollTo({ top: 0, behavior: 'smooth' });
             showToast('Berhasil Keluar', 'Anda telah keluar dari akun SI-PANGAN ID.', 'info');

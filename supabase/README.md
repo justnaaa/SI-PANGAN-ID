@@ -28,7 +28,7 @@ SELECT id FROM public.transaksi_pangan WHERE id NOT BETWEEN 'TX-RT13-901' AND 'T
 | `transaksi_pangan` | buku besar, `id` = PRIMARY KEY (duplikasi `TX-RT13-944` mustahil) | 50 (TX-RT13-901..950) |
 | `sipangan_cloud_state` | snapshot JSON: 10 listing (`list-001..010`), 5 usulan/voting, periode & tutup buku, moderasi, arsip B2B | 1 |
 
-Kode **tidak** memakai Storage, Realtime, maupun `rpc`.
+Kode **tidak** memakai Storage maupun `rpc`. Realtime dipakai secara opsional pada tabel `sipangan_cloud_state` (didukung fallback auto-polling ringan `updated_at` setiap 4 detik agar perubahan tampil di seluruh perangkat tanpa refresh halaman).
 Kolom PIN bertipe **text** dengan CHECK 4-6 angka (`chk_warga_pin_format`).
 Constraint enum `chk_warga_role` membatasi peran (`PRODUSEN`, `KONSUMEN`, `ADMIN`).
 Constraint `chk_transaksi_status` membatasi status audit transaksi, dan `chk_transaksi_order_status` membatasi workflow pesanan (`MENUNGGU_KONFIRMASI`, `SIAP_DIAMBIL`, `SELESAI_LUNAS`, `DIBATALKAN`).

@@ -1136,6 +1136,7 @@ export function initPriceAdvisorEngine() {
             };
 
             window.appState.listings.unshift(newListing);
+            if (typeof window.saveStateToLocal === 'function') window.saveStateToLocal();
             document.getElementById('formNewListing').reset();
             closeModal('modalNewListing');
             renderMarketListings();

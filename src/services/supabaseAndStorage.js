@@ -15,6 +15,15 @@ export function initSupabaseAndStorageService() {
         window.LOCAL_STORAGE_KEY = LOCAL_STORAGE_KEY;
         let supabaseClient = null;
         window.supabaseClient = null;
+        let lastCloudUpdatedAt = null;
+        let lastSyncedSignature = null;
+        let isCloudSyncInFlight = false;
+        let pendingSyncAfterFlight = false;
+        let isCloudPullInFlight = false;
+        let hasPendingCloudSync = false;
+        let liveSyncStarted = false;
+        let liveRealtimeChannel = null;
+        let livePollTimer = null;
 
         // Standar Konsumsi Pangan Bapanas (Badan Pangan Nasional) per Jiwa per Bulan
         const BAPANAS_STANDARDS_PER_CAPITA_MONTH = {
@@ -315,7 +324,7 @@ export function initSupabaseAndStorageService() {
                         if (isBaseProd) {
                             m.role = 'PRODUSEN';
                             m.isDualRole = true;
-                        } else if (num <= 40) {
+                        } else if (num <= 40 && !m.verifiedProducerByAdmin) {
                             m.role = 'KONSUMEN';
                             m.isDualRole = false;
                             m.producerCommodity = '-';
@@ -413,6 +422,96 @@ export function initSupabaseAndStorageService() {
             }
         }
 
+        function updateSupabaseStatusUi(isConnected) {
+            const statusDot = document.getElementById('supabaseStatusDot');
+            const statusText = document.getElementById('supabaseStatusText');
+            const modalConnText = document.getElementById('modalSupabaseConnText');
+            if (isConnected) {
+                if (statusDot) statusDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+                if (statusText) statusText.textContent = 'Supabase Tersinkron';
+                if (modalConnText) modalConnText.textContent = 'Tersinkron Cloud Supabase ✓';
+            } else {
+                if (modalConnText) modalConnText.textContent = 'Aktif (Hybrid Local + Cloud Ready)';
+            }
+        }
+
+        async function checkForCloudUpdates() {
+            if (!supabaseClient || isCloudSyncInFlight || isCloudPullInFlight) return;
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+            try {
+                if (hasPendingCloudSync) {
+                    await window.syncAllDataToSupabaseNow(false);
+                    return;
+                }
+                const { data, error } = await supabaseClient
+                    .from('sipangan_cloud_state')
+                    .select('updated_at')
+                    .eq('state_key', CLOUD_STATE_KEY)
+                    .maybeSingle();
+                if (!error && data && data.updated_at && data.updated_at !== lastCloudUpdatedAt) {
+                    await window.pullDataFromSupabaseNow(false);
+                }
+            } catch (err) {
+                // Diamkan gangguan jaringan sementara saat polling ringan di latar
+            }
+        }
+
+        function startLiveCloudAutoSync() {
+            if (liveSyncStarted || !supabaseClient || window.SIPANGAN_OFFLINE_MODE) return;
+            liveSyncStarted = true;
+
+            // 1. Supabase Realtime (WebSocket): menerima perubahan instan dari pengguna/perangkat lain
+            try {
+                if (typeof supabaseClient.channel === 'function') {
+                    liveRealtimeChannel = supabaseClient
+                        .channel('sipangan-cloud-state-live')
+                        .on(
+                            'postgres_changes',
+                            {
+                                event: '*',
+                                schema: 'public',
+                                table: 'sipangan_cloud_state',
+                                filter: `state_key=eq.${CLOUD_STATE_KEY}`
+                            },
+                            (payloadEvt) => {
+                                const nextUpdatedAt = payloadEvt?.new?.updated_at;
+                                if (isCloudSyncInFlight) return;
+                                if (nextUpdatedAt && nextUpdatedAt === lastCloudUpdatedAt) return;
+                                window.pullDataFromSupabaseNow(false);
+                            }
+                        )
+                        .subscribe();
+                }
+            } catch (err) {
+                console.warn('[Supabase Realtime] Menggunakan fallback polling otomatis:', err);
+            }
+
+            // 2. Auto-poll ringan (4 detik) hanya mengecek kolom updated_at saat tab aktif
+            if (typeof setInterval === 'function') {
+                livePollTimer = setInterval(() => {
+                    checkForCloudUpdates();
+                }, 4000);
+                if (livePollTimer && typeof livePollTimer.unref === 'function') livePollTimer.unref();
+            }
+
+            // 3. Sinkronisasi seketika saat tab kembali fokus / perangkat kembali online / tab lain di browser yang sama berubah
+            if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+                window.addEventListener('focus', () => { checkForCloudUpdates(); });
+                window.addEventListener('online', () => { checkForCloudUpdates(); });
+                window.addEventListener('storage', (evt) => {
+                    if (evt && evt.key === LOCAL_STORAGE_KEY && evt.newValue) {
+                        loadSavedLocalState();
+                        if (typeof window.renderAll === 'function') window.renderAll();
+                    }
+                });
+            }
+            if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+                document.addEventListener('visibilitychange', () => {
+                    if (document.visibilityState === 'visible') checkForCloudUpdates();
+                });
+            }
+        }
+
         window.initSupabaseConnection = async function initSupabaseConnection() {
             // Mode tes tanpa cloud: hanya aktif pada environment dev/test lokal (import.meta.env.DEV, localhost, 127.0.0.1, atau window.SIPANGAN_OFFLINE_MODE)
             // Di lingkungan produksi publik, parameter URL ?nocloud=1 diabaikan.
@@ -429,7 +528,9 @@ export function initSupabaseAndStorageService() {
             try {
                 if (window.supabase && typeof window.supabase.createClient === 'function') {
                     supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+                    window.supabaseClient = supabaseClient;
                     await pullDataFromSupabaseNow(false);
+                    startLiveCloudAutoSync();
                 }
             } catch (err) {
                 console.warn('[Supabase] Berjalan dalam mode Hybrid Cloud-Local:', err);
@@ -439,20 +540,23 @@ export function initSupabaseAndStorageService() {
         window.syncAllDataToSupabaseNow = async function syncAllDataToSupabaseNow(showNotification = false) {
             saveStateToLocal();
             if (!supabaseClient) return;
+            if (isCloudSyncInFlight) {
+                pendingSyncAfterFlight = true;
+                return;
+            }
 
-            const statusDot = document.getElementById('supabaseStatusDot');
-            const statusText = document.getElementById('supabaseStatusText');
-            const modalConnText = document.getElementById('modalSupabaseConnText');
-
+            isCloudSyncInFlight = true;
             try {
                 const statePayload = buildStatePayload(window.appState);
+                const syncTimestamp = new Date().toISOString();
+                const payloadSig = JSON.stringify(statePayload);
 
                 const { error: stateErr } = await supabaseClient
                     .from('sipangan_cloud_state')
                     .upsert({
                         state_key: CLOUD_STATE_KEY,
                         payload: statePayload,
-                        updated_at: new Date().toISOString()
+                        updated_at: syncTimestamp
                     }, { onConflict: 'state_key' });
 
                 const wargaRows = (window.appState.members || []).map(toWargaRow);
@@ -464,35 +568,55 @@ export function initSupabaseAndStorageService() {
                 }
 
                 if (!stateErr && !wargaErr && !txErr) {
-                    if (statusDot) statusDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
-                    if (statusText) statusText.textContent = 'Supabase Tersinkron';
-                    if (modalConnText) modalConnText.textContent = 'Tersinkron Cloud Supabase ✓';
+                    lastCloudUpdatedAt = syncTimestamp;
+                    lastSyncedSignature = payloadSig;
+                    hasPendingCloudSync = false;
+                    updateSupabaseStatusUi(true);
                     if (showNotification) {
                         showToast('Sinkronisasi Supabase Berhasil!', `${wargaRows.length} KK & ${txRows.length} Transaksi berhasil di-push ke database Supabase.`, 'success');
                     }
                 } else {
-                    if (modalConnText) modalConnText.textContent = 'Aktif (Hybrid Local + Cloud Ready)';
+                    hasPendingCloudSync = true;
+                    updateSupabaseStatusUi(false);
                     if (showNotification) {
                         showToast('Data Tersimpan Aman', `${wargaRows.length} KK & ${txRows.length} Transaksi tersimpan. Tabel cloud belum tersedia atau belum lengkap; data tetap aman di perangkat ini.`, 'info');
                     }
                 }
             } catch (e) {
+                hasPendingCloudSync = true;
                 if (showNotification) {
                     showToast('Data Tersimpan', 'Data tersimpan di perangkat & siap disinkronkan ke Supabase.', 'info');
+                }
+            } finally {
+                isCloudSyncInFlight = false;
+                if (pendingSyncAfterFlight) {
+                    pendingSyncAfterFlight = false;
+                    setTimeout(() => { window.syncAllDataToSupabaseNow(false); }, 0);
                 }
             }
         }
 
-        window.pullDataFromSupabaseNow = async function pullDataFromSupabaseNow(showNotification = false) {
-            if (!supabaseClient) return;
+        window.pullDataFromSupabaseNow = async function pullDataFromSupabaseNow(showNotification = false, options = {}) {
+            if (!supabaseClient || isCloudPullInFlight) return;
+            if (isCloudSyncInFlight && !options.force) return;
+            isCloudPullInFlight = true;
             try {
                 const { data, error } = await supabaseClient
                     .from('sipangan_cloud_state')
-                    .select('payload')
+                    .select('payload, updated_at')
                     .eq('state_key', CLOUD_STATE_KEY)
                     .maybeSingle();
 
                 if (!error && data && data.payload) {
+                    if (data.updated_at) lastCloudUpdatedAt = data.updated_at;
+                    updateSupabaseStatusUi(true);
+
+                    const incomingSignature = JSON.stringify(data.payload);
+                    if (!options.force && !showNotification && lastSyncedSignature && incomingSignature === lastSyncedSignature) {
+                        return;
+                    }
+                    lastSyncedSignature = incomingSignature;
+
                     const p = data.payload;
                     if (Array.isArray(p.members) && p.members.length >= 40) {
                         p.members.forEach((m, idx) => {
@@ -501,7 +625,7 @@ export function initSupabaseAndStorageService() {
                             if (isBaseProd) {
                                 m.role = 'PRODUSEN';
                                 m.isDualRole = true;
-                            } else if (num <= 40) {
+                            } else if (num <= 40 && !m.verifiedProducerByAdmin) {
                                 m.role = 'KONSUMEN';
                                 m.isDualRole = false;
                                 m.producerCommodity = '-';
@@ -511,6 +635,7 @@ export function initSupabaseAndStorageService() {
                             if (!m.phone) {
                                 m.phone = '08127123' + String(num).padStart(4, '0');
                             }
+                            if (!m.pinCode) m.pinCode = '1234';
                         });
                         window.appState.members = p.members;
                         window.membersData = p.members;
@@ -536,11 +661,13 @@ export function initSupabaseAndStorageService() {
                     if (showNotification) {
                         showToast('Data Ditarik dari Supabase!', `Berhasil memuat ${window.appState.members.length} KK dan ${window.appState.transactions.length} Transaksi dari Cloud Supabase.`, 'success');
                     }
-                } else {
+                } else if (!error) {
                     await syncAllDataToSupabaseNow(showNotification);
                 }
             } catch (err) {
                 console.warn('[Supabase Pull]', err);
+            } finally {
+                isCloudPullInFlight = false;
             }
         }
 

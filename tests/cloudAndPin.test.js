@@ -84,3 +84,103 @@ test('baris transaksi cloud: ID ganda dikirim sekali, state asli tidak dihapus',
     assert.equal(toTransaksiRows(txs).length, 2);
     assert.equal(txs.length, 3);
 });
+
+test('Auto-sync Supabase: pull hanya merender ulang saat payload berubah & Realtime memicu pembaruan tanpa refresh', async () => {
+    const origWindow = globalThis.window;
+    const origDoc = globalThis.document;
+    const origStorage = globalThis.localStorage;
+    const origSetInterval = globalThis.setInterval;
+    const origClearInterval = globalThis.clearInterval;
+
+    const timerIds = [];
+    globalThis.setInterval = () => { const id = { unref() {} }; timerIds.push(id); return id; };
+    globalThis.clearInterval = () => {};
+    globalThis.window = globalThis;
+    globalThis.document = { visibilityState: 'visible', getElementById: () => null, addEventListener() {} };
+    const memStorage = new Map();
+    globalThis.localStorage = {
+        getItem: (k) => memStorage.get(k) ?? null,
+        setItem: (k, v) => memStorage.set(k, v),
+        removeItem: (k) => memStorage.delete(k)
+    };
+    globalThis.window.addEventListener = () => {};
+
+    try {
+        const { initAppStateData } = await import('../src/data/initialState.js');
+        const { initSupabaseAndStorageService } = await import('../src/services/supabaseAndStorage.js');
+        initAppStateData();
+        initSupabaseAndStorageService();
+        window.initFiftyTransactionsAndDualRoles();
+        window.SIPANGAN_OFFLINE_MODE = false;
+
+        let renderCount = 0;
+        window.renderAll = () => { renderCount++; };
+
+        const cloudRow = {
+            state_key: 'RT13_YOSOMULYO_MAIN',
+            updated_at: '2026-12-07T05:00:00.000Z',
+            payload: buildStatePayload(window.appState)
+        };
+        let realtimeCb = null;
+        let upsertedCount = 0;
+
+        window.supabase = {
+            createClient: () => ({
+                from: (table) => ({
+                    select: (cols) => ({
+                        eq: () => ({
+                            maybeSingle: async () => ({
+                                data: cols === 'updated_at' ? { updated_at: cloudRow.updated_at } : cloudRow,
+                                error: null
+                            })
+                        })
+                    }),
+                    upsert: async (rows) => {
+                        upsertedCount++;
+                        if (table === 'sipangan_cloud_state' && rows && rows.payload) {
+                            cloudRow.payload = rows.payload;
+                            cloudRow.updated_at = rows.updated_at;
+                        }
+                        return { error: null };
+                    }
+                }),
+                channel: () => ({
+                    on: (_evt, _filter, cb) => {
+                        realtimeCb = cb;
+                        return { subscribe: () => ({}) };
+                    }
+                })
+            })
+        };
+
+        await window.initSupabaseConnection();
+        assert.equal(renderCount, 1); // Render pertama saat data cloud ditarik
+        assert.equal(typeof realtimeCb, 'function'); // Channel realtime terpasang
+        assert.equal(timerIds.length, 1); // Auto-poll ringan terdaftar
+
+        // Pull ulang dengan payload identik -> tidak memicu render ulang sia-sia
+        await window.pullDataFromSupabaseNow(false);
+        assert.equal(renderCount, 1);
+
+        // Simulasikan user lain menambah transaksi baru di cloud lalu event Realtime masuk
+        const remotePayload = JSON.parse(JSON.stringify(cloudRow.payload));
+        remotePayload.transactions.unshift({ id: 'TX-REMOTE-999', subtotal: 25000, status: 'TERVERIFIKASI_SINGLE_ID' });
+        cloudRow.payload = remotePayload;
+        cloudRow.updated_at = '2026-12-07T05:01:00.000Z';
+
+        realtimeCb({ new: { updated_at: cloudRow.updated_at } });
+        await new Promise(r => setTimeout(r, 20));
+        assert.equal(renderCount, 2); // UI otomatis ter-render ulang tanpa refresh halaman
+        assert.equal(window.appState.transactions[0].id, 'TX-REMOTE-999');
+
+        // Push perubahan lokal kembali ke Supabase
+        await window.syncAllDataToSupabaseNow(false);
+        assert.equal(upsertedCount >= 3, true);
+    } finally {
+        globalThis.setInterval = origSetInterval;
+        globalThis.clearInterval = origClearInterval;
+        globalThis.window = origWindow;
+        globalThis.document = origDoc;
+        globalThis.localStorage = origStorage;
+    }
+});

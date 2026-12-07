@@ -194,6 +194,8 @@ export function initAiForecastAndSurplusEngine() {
                 status: "TERDISTRIBUSI_BANTUAN"
             });
 
+            if (typeof window.saveStateToLocal === 'function') window.saveStateToLocal();
+            if (typeof window.syncAllDataToSupabaseNow === 'function') window.syncAllDataToSupabaseNow(false);
             renderAll();
             showToast("Bantuan Disalurkan!", `Penyaluran bantuan senilai ${formatRupiah(costAmount)} berhasil. Rotasi round-robin diaktifkan: antrean digeser ke warga berikutnya.`, "success");
         }

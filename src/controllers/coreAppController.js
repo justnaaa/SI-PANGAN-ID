@@ -949,6 +949,8 @@ export function initCoreAppController() {
             window.membersData = window.appState.members;
             document.getElementById('formRegisterMember').reset();
             document.getElementById('dedupAlertBanner').classList.add('hidden');
+            saveStateToLocal();
+            if (typeof window.syncAllDataToSupabaseNow === 'function') window.syncAllDataToSupabaseNow(false);
             renderMembersTable();
             renderHeaderStats();
             if (typeof generateAiDemands === 'function') generateAiDemands();
@@ -1740,6 +1742,7 @@ export function initCoreAppController() {
 
             // Simpan ke storage dan render ulang seluruh komponen terkait secara real-time (Task 2.4)
             saveStateToLocal();
+            if (typeof window.syncAllDataToSupabaseNow === 'function') window.syncAllDataToSupabaseNow(false);
             closeModal('modalEditListing');
             if (typeof window.renderAll === 'function') {
                 window.renderAll();
@@ -2097,6 +2100,8 @@ export function initCoreAppController() {
                 status: "TERVERIFIKASI_ANTAR_WILAYAH"
             });
 
+            saveStateToLocal();
+            if (typeof window.syncAllDataToSupabaseNow === 'function') window.syncAllDataToSupabaseNow(false);
             closeModal('modalSurplusSpillover');
             renderAll();
             showToast("Surplus Panen Dialihkan!", `${surplusKg} Kg beras dialihkan ke ${channelText.split('(')[0]}. 100% pembayaran (${formatRupiah(subtotal)}) diterima langsung oleh produsen.`, "success");
@@ -2524,6 +2529,8 @@ export function initCoreAppController() {
             window.votingPrograms = window.appState.demands;
 
             document.getElementById('formAddDemandCatalog').reset();
+            saveStateToLocal();
+            if (typeof window.syncAllDataToSupabaseNow === 'function') window.syncAllDataToSupabaseNow(false);
             renderDemandsBoard();
             showToast("Sinyal Kebutuhan Terbit!", `Komoditas ${name} berhasil ditambahkan ke papan musyawarah warga RT 13.`, "success");
         }
@@ -3104,6 +3111,8 @@ export function initCoreAppController() {
                 isNew: true
             });
 
+            saveStateToLocal();
+            if (typeof window.syncAllDataToSupabaseNow === 'function') window.syncAllDataToSupabaseNow(false);
             renderAll();
             showToast(
                 "Komoditas Terdaftar di Pasar!",
@@ -4249,6 +4258,8 @@ export function initCoreAppController() {
             window.appState.demands = window.appState.demands || [];
             window.appState.demands.unshift(newDemand);
 
+            saveStateToLocal();
+            if (typeof window.syncAllDataToSupabaseNow === 'function') window.syncAllDataToSupabaseNow(false);
             closeModal('modalAdminAddVotingDemand');
             renderDemandsBoard();
             showToast("Komoditas Diterbitkan", `${name} berhasil ditambahkan ke Papan Musyawarah Warga.`, "success");
@@ -4287,6 +4298,8 @@ export function initCoreAppController() {
                 container.prepend(newCard);
             }
 
+            saveStateToLocal();
+            if (typeof window.syncAllDataToSupabaseNow === 'function') window.syncAllDataToSupabaseNow(false);
             closeModal('modalRegisterProducer');
             showToast("Pengajuan Terkirim", "Permohonan izin produsen telah dikirim ke Pengurus RT 13 dengan nomor WhatsApp terverifikasi.", "success");
         }
@@ -4301,6 +4314,8 @@ export function initCoreAppController() {
                     mem.productionStatus = 'PRODUSEN';
                 }
             }
+            saveStateToLocal();
+            if (typeof window.syncAllDataToSupabaseNow === 'function') window.syncAllDataToSupabaseNow(false);
             showToast("Izin Diterbitkan", `Izin operasional produsen ${name} (${commodity}) resmi divalidasi oleh RT 13.`, "success");
             if (typeof renderAll === 'function') renderAll();
         }

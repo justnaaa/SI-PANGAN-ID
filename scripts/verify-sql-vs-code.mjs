@@ -31,7 +31,7 @@ const used = new Set();
             const s = fs.readFileSync(p, 'utf8');
             for (const x of s.matchAll(/\.from\('([a-z_]+)'\)/g)) used.add(x[1]);
             if (/\.rpc\(/.test(s)) console.log('PERINGATAN: ada rpc() di', p);
-            if (/supabase\.storage|\.storage\.from\(|\.channel\(/.test(s)) console.log('PERINGATAN: storage/realtime dipakai di', p);
+            if (/supabase\.storage|\.storage\.from\(/.test(s)) console.log('PERINGATAN: storage dipakai di', p);
         }
     }
 })(path.join(root, 'src'));

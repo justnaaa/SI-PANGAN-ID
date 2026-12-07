@@ -114,4 +114,19 @@ DROP POLICY IF EXISTS "app_full_access_sipangan_cloud_state" ON public.sipangan_
 CREATE POLICY "app_full_access_sipangan_cloud_state" ON public.sipangan_cloud_state
     FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
--- Storage bucket: TIDAK dipakai kode (tidak ada supabase.storage). Realtime/RPC: TIDAK dipakai.
+-- Realtime untuk sinkronisasi otomatis lintas pengguna/perangkat (tanpa refresh halaman)
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_publication_tables
+        WHERE pubname = 'supabase_realtime'
+          AND schemaname = 'public'
+          AND tablename = 'sipangan_cloud_state'
+    ) THEN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.sipangan_cloud_state;
+    END IF;
+EXCEPTION WHEN OTHERS THEN
+    NULL;
+END $$;
+
+-- Storage bucket & RPC: TIDAK dipakai kode (tidak ada supabase.storage / rpc).
