@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sipangan-pwa-v1.0';
+const CACHE_NAME = 'sipangan-pwa-v1.1';
 
 const PRECACHE_ASSETS = [
   '/',

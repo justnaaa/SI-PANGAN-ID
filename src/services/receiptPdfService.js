@@ -415,8 +415,8 @@ export function initReceiptPdfService() {
                 <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3.5 text-xs font-sans">
                     <!-- 1. Header Struk Resmi -->
                     <div class="text-center pb-3 border-b-2 border-dashed border-slate-200 space-y-1">
-                        <div class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#0F5132] text-white text-base font-bold shadow-2xs mb-0.5">
-                            🌱
+                        <div class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#059669] text-white text-base font-bold shadow-2xs mb-0.5">
+                            <i class="fa-solid fa-seedling"></i>
                         </div>
                         <h4 class="font-extrabold text-sm sm:text-base text-slate-900 tracking-tight leading-tight">LUMBUNG PANGAN MANDIRI RT 13</h4>
                         <p class="text-[10px] text-slate-500 font-medium">Kelurahan Yosomulyo • Kota Metro</p>
