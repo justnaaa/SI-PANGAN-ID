@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sipangan-pwa-v1.1';
+const CACHE_NAME = 'sipangan-pwa-v1.3';
 
 const PRECACHE_ASSETS = [
   '/',
@@ -44,24 +44,34 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Navigation requests (HTML pages)
-  if (request.mode === 'navigate') {
+  // Navigation & local app shell/code/manifest requests -> Network-First with Cache Fallback
+  const isSameOriginCodeOrManifest =
+    url.origin === self.location.origin &&
+    (url.pathname === '/manifest.json' ||
+     url.pathname.startsWith('/assets/') ||
+     url.pathname.startsWith('/src/'));
+
+  if (request.mode === 'navigate' || isSameOriginCodeOrManifest) {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          // Clone and put in cache
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
           return response;
         })
         .catch(async () => {
           const cached = await caches.match(request);
           if (cached) return cached;
-          const fallback = await caches.match('/index.html');
-          if (fallback) return fallback;
-          return new Response('Offline - SI-PANGAN ID sedang dalam mode offline.', {
-            headers: { 'Content-Type': 'text/html; charset=utf-8' }
-          });
+          if (request.mode === 'navigate') {
+            const fallback = await caches.match('/index.html');
+            if (fallback) return fallback;
+            return new Response('Offline - SI-PANGAN ID sedang dalam mode offline.', {
+              headers: { 'Content-Type': 'text/html; charset=utf-8' }
+            });
+          }
+          return Response.error();
         })
     );
     return;

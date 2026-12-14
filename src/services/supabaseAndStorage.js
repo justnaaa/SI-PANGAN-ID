@@ -4,7 +4,7 @@
  *              Inisialisasi 40 KK Dual-Role, & Profil Warga.
  */
 
-import { toWargaRow, toTransaksiRows, buildStatePayload, applyCloudStateExtras, CLOUD_STATE_KEY } from './cloudMapping.js';
+import { toWargaRow, toTransaksiRows, buildStatePayload, applyCloudStateExtras, mergeConcurrentCloudState, CLOUD_STATE_KEY } from './cloudMapping.js';
 
 export function initSupabaseAndStorageService() {
         const SUPABASE_URL = 'https://kspiocqtljlsdrxkxbtt.supabase.co';
@@ -311,8 +311,13 @@ export function initSupabaseAndStorageService() {
         }
 
         // 9.2 Koneksi & Sinkronisasi Cloud Supabase + LocalStorage
-        window.loadSavedLocalState = function loadSavedLocalState() {
+        window.loadSavedLocalState = function loadSavedLocalState(options = {}) {
             try {
+                const preserveSession = Boolean(options && options.preserveSession);
+                const prevActiveSid = window.appState?.activeUserSid ?? null;
+                const prevActiveRole = window.appState?.activeRole ?? 'KONSUMEN';
+                const prevIsAdmin = Boolean(window.appState?.isAdminLoggedIn);
+
                 const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
                 if (!raw) return;
                 const parsed = JSON.parse(raw);
@@ -356,7 +361,11 @@ export function initSupabaseAndStorageService() {
                 if (parsed && Array.isArray(parsed.pendingKkUpdates)) {
                     window.appState.pendingKkUpdates = parsed.pendingKkUpdates;
                 }
-                if (parsed && parsed.activeUserSid) {
+                if (preserveSession) {
+                    window.appState.activeUserSid = prevActiveSid;
+                    window.appState.activeRole = prevActiveRole;
+                    window.appState.isAdminLoggedIn = prevIsAdmin;
+                } else if (parsed && parsed.activeUserSid) {
                     window.appState.activeUserSid = parsed.activeUserSid;
                 } else {
                     window.appState.activeUserSid = null;
@@ -597,7 +606,7 @@ export function initSupabaseAndStorageService() {
                 window.addEventListener('storage', (evt) => {
                     if (evt && evt.key === LOCAL_STORAGE_KEY && evt.newValue) {
                         const snapshot = captureLiveDiffSnapshot();
-                        loadSavedLocalState();
+                        loadSavedLocalState({ preserveSession: true });
                         if (typeof window.renderAll === 'function') window.renderAll();
                         notifyLiveOrderChanges(snapshot);
                     }
@@ -645,6 +654,27 @@ export function initSupabaseAndStorageService() {
 
             isCloudSyncInFlight = true;
             try {
+                // Jika ada pengguna lain yang baru menulis ke Supabase bersamaan sebelum event Realtime tiba,
+                // tarik & gabungkan lebih dulu agar pesanan/suara/pendaftaran antar-pengguna tidak saling menimpa.
+                if (lastCloudUpdatedAt) {
+                    try {
+                        const { data: latestRemote, error: checkErr } = await supabaseClient
+                            .from('sipangan_cloud_state')
+                            .select('payload, updated_at')
+                            .eq('state_key', CLOUD_STATE_KEY)
+                            .maybeSingle();
+                        if (!checkErr && latestRemote && latestRemote.payload && latestRemote.updated_at && latestRemote.updated_at !== lastCloudUpdatedAt) {
+                            mergeConcurrentCloudState(window.appState, latestRemote.payload);
+                            if (window.SiPanganDomain) {
+                                window.SiPanganDomain.auditAndFlagAppState(window.appState);
+                            }
+                            saveStateToLocal();
+                        }
+                    } catch (_) {
+                        // Lanjutkan push bila pembacaan awal terganggu jaringan
+                    }
+                }
+
                 const statePayload = buildStatePayload(window.appState);
                 const syncTimestamp = new Date().toISOString();
                 const payloadSig = JSON.stringify(statePayload);

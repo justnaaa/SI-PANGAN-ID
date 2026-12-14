@@ -3312,6 +3312,7 @@ export function initCoreAppController() {
         window.chart2Instance = null;
 
         window.updateCharts = function updateCharts() {
+            if (typeof Chart === 'undefined') return;
             // Chart 1: Local vs Spillover Absorption
             const ctx1 = document.getElementById('chartSurplusAbsorption');
             if (ctx1) {
@@ -3569,6 +3570,9 @@ export function initCoreAppController() {
                     navigator.serviceWorker.register('/sw.js')
                         .then((reg) => {
                             console.log('[PWA] Service Worker terdaftar dengan scope:', reg.scope);
+                            if (reg && typeof reg.update === 'function') {
+                                reg.update().catch(() => {});
+                            }
                         })
                         .catch((err) => {
                             console.warn('[PWA] Pendaftaran Service Worker gagal:', err);

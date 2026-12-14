@@ -26,8 +26,10 @@ $RECYCLE.BIN/
 .idea/
 *.swp
 
-# Scratch directory
+# Scratch & Demo Video Assets (Not pushed to GitHub)
 scratch/
+video_demo/
+[Vv]ideo_[Dd]emo/
 
 # Private Research Documents & Reports (Not for public repo)
 From QA/

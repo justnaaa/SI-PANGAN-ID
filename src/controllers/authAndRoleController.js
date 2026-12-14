@@ -598,8 +598,8 @@ export function initAuthAndRoleController() {
                 <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3.5 text-xs font-sans">
                     <!-- 1. Header Struk Resmi -->
                     <div class="text-center pb-3 border-b-2 border-dashed border-slate-200 space-y-1">
-                        <div class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#0F5132] text-white text-base font-bold shadow-2xs mb-0.5">
-                            🌱
+                        <div class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#059669] text-white text-base font-bold shadow-2xs mb-0.5">
+                            <i class="fa-solid fa-seedling"></i>
                         </div>
                         <h4 class="font-extrabold text-sm sm:text-base text-slate-900 tracking-tight leading-tight">LUMBUNG PANGAN MANDIRI RT 13</h4>
                         <p class="text-[10px] text-slate-500 font-medium">Kelurahan Yosomulyo • Kota Metro</p>
@@ -712,7 +712,7 @@ export function initAuthAndRoleController() {
                 if (btnReg) btnReg.className = 'py-2.5 px-3 rounded-xl font-bold text-xs sm:text-sm transition-all bg-forest-800 text-white shadow-xs cursor-pointer';
                 if (btnLogin) btnLogin.className = 'py-2.5 px-3 rounded-xl font-bold text-xs sm:text-sm transition-all text-stone-600 hover:text-stone-900 cursor-pointer';
                 if (gateScreen) {
-                    gateScreen.classList.remove('h-dvh', 'justify-center');
+                    gateScreen.classList.remove('justify-center');
                     gateScreen.classList.add('min-h-dvh', 'justify-start', 'py-6');
                 }
                 if (gateCard) {
@@ -727,8 +727,8 @@ export function initAuthAndRoleController() {
                 if (btnLogin) btnLogin.className = 'py-2.5 px-3 rounded-xl font-bold text-xs sm:text-sm transition-all bg-forest-800 text-white shadow-xs cursor-pointer';
                 if (btnReg) btnReg.className = 'py-2.5 px-3 rounded-xl font-bold text-xs sm:text-sm transition-all text-stone-600 hover:text-stone-900 cursor-pointer';
                 if (gateScreen) {
-                    gateScreen.classList.add('h-dvh', 'justify-center');
-                    gateScreen.classList.remove('min-h-dvh', 'justify-start', 'py-6');
+                    gateScreen.classList.add('min-h-dvh', 'justify-center', 'py-6');
+                    gateScreen.classList.remove('justify-start');
                 }
                 if (gateCard) {
                     gateCard.classList.add('my-auto');
@@ -1157,12 +1157,14 @@ export function initAuthAndRoleController() {
             const mobileNavEl = document.getElementById('mobileBottomNav');
 
             if (!isLogged) {
+                if (typeof document !== 'undefined' && document.body) document.body.classList.add('auth-gate-active');
                 if (gateEl) gateEl.classList.remove('hidden');
                 if (headerEl) headerEl.classList.add('hidden');
                 if (mainEl) mainEl.classList.add('hidden');
                 if (mobileNavEl) mobileNavEl.classList.add('hidden');
                 handleGateRoleChange(document.getElementById('gateLoginRole')?.value || 'KONSUMEN');
             } else {
+                if (typeof document !== 'undefined' && document.body) document.body.classList.remove('auth-gate-active');
                 if (gateEl) gateEl.classList.add('hidden');
                 if (headerEl) headerEl.classList.remove('hidden');
                 if (mainEl) mainEl.classList.remove('hidden');
@@ -1173,13 +1175,12 @@ export function initAuthAndRoleController() {
         }
         window.syncAuthGateVisibility = syncAuthGateVisibility;
 
-        // Override logoutCitizenAccount agar kembali ke halaman Login bersih (#authGateScreen)
+        // Override logoutCitizenAccount agar kembali ke halaman Login bersih (#authGateScreen) tanpa menimpa data cloud pengguna lain
         window.logoutCitizenAccount = function() {
             window.appState.activeUserSid = null;
             window.appState.isAdminLoggedIn = false;
             window.appState.activeRole = 'KONSUMEN';
             saveStateToLocal();
-            if (typeof window.syncAllDataToSupabaseNow === 'function') window.syncAllDataToSupabaseNow(false);
             syncAuthGateVisibility();
             window.scrollTo({ top: 0, behavior: 'smooth' });
             showToast('Berhasil Keluar', 'Anda telah keluar dari akun SI-PANGAN ID.', 'info');

@@ -1,12 +1,12 @@
-html,
-        body {
-            overflow-x: clip;
+body {
+            overflow-x: hidden;
             max-width: 100%;
-        }
-
-        body {
             background-color: #FAF8F5;
             color: #1C1917;
+        }
+
+        .hidden {
+            display: none !important;
         }
 
         .serif-heading {
@@ -57,14 +57,29 @@ html,
             display: none;
         }
 
-        /* A.2 & A.3: Cegah Auto-Zoom pada Mobile (iOS Safari & Android Chrome wajib font-size >= 16px pada form) */
+        /* A.2 & A.3: Cegah Auto-Zoom & Pastikan Keyboard Mobile PWA Selalu Muncul Saat Input Disentuh */
         input, select, textarea {
             font-size: 16px !important;
+            -webkit-user-select: text !important;
+            user-select: text !important;
+            touch-action: manipulation;
+            pointer-events: auto !important;
+            -webkit-tap-highlight-color: rgba(5, 150, 105, 0.12);
         }
 
-        /* Mobile Bottom Bar Safe Spacing */
+        .pin-masked-input {
+            -webkit-text-security: disc;
+            text-security: disc;
+        }
+
+        .pin-masked-input.pin-visible {
+            -webkit-text-security: none;
+            text-security: none;
+        }
+
+        /* Mobile Bottom Bar Safe Spacing (Hanya saat sudah masuk aplikasi utama, bukan di layar login) */
         @media (max-width: 1023px) {
-            body {
+            body:not(.auth-gate-active) {
                 padding-bottom: 76px;
             }
         }

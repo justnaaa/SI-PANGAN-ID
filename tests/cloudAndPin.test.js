@@ -4,6 +4,7 @@ import { isValidPin, verifyMemberPin, sanitizePinDigits, can } from '../src/doma
 import {
     buildStatePayload,
     applyCloudStateExtras,
+    mergeConcurrentCloudState,
     toTransaksiRows,
     toWargaRow
 } from '../src/services/cloudMapping.js';
@@ -199,4 +200,91 @@ test('Auto-sync Supabase: pull hanya merender ulang saat payload berubah & Realt
         globalThis.document = origDoc;
         globalThis.localStorage = origStorage;
     }
+});
+
+test('Multi-user concurrent login & transaksi bersamaan: sesi per perangkat terpisah & pesanan/voting simultan tergabung tanpa menimpa', () => {
+    // Perangkat 1 (Ibu Siti - SID-RT13-011) dan Perangkat 2 (Ibu Fitri - SID-RT13-020) login di waktu bersamaan
+    const baseListings = [
+        {
+            id: 'list-006',
+            producerSid: 'SID-RT13-006',
+            producerName: 'Pak Joko Susilo',
+            commodity: 'Ikan Lele Segar (Bioflok Kolam RT 13)',
+            availableStockKg: 25,
+            localAbsorbedKg: 10
+        }
+    ];
+    const baseDemands = [
+        { id: 'dem-005', commodity: 'Bawang Merah', votes: 8, targetVotes: 10, status: 'VOTING', voters: ['SID-RT13-001'] }
+    ];
+
+    // Perangkat 1 sudah lebih dulu checkout TX-RT13-951 (2 Kg Lele -> stok jadi 23 Kg) & memberi vote
+    const remoteCloudPayload = buildStatePayload({
+        activeUserSid: 'SID-RT13-011',
+        activeRole: 'KONSUMEN',
+        members: [{ sid: 'SID-RT13-011', rawNik: '1872010000000011' }, { sid: 'SID-RT13-041', rawNik: '1872010000000041', name: 'Warga Baru A' }],
+        listings: [{ ...baseListings[0], availableStockKg: 23, localAbsorbedKg: 12 }],
+        transactions: [
+            {
+                id: 'TX-RT13-951',
+                producerSid: 'SID-RT13-006',
+                consumerSid: 'SID-RT13-011',
+                consumerName: 'Ibu Siti Aminah',
+                listingId: 'list-006',
+                commodity: 'Ikan Lele Segar (Bioflok Kolam RT 13)',
+                quantityKg: 2,
+                orderStatus: 'MENUNGGU_KONFIRMASI',
+                stockDeducted: true
+            }
+        ],
+        demands: [
+            { id: 'dem-005', commodity: 'Bawang Merah', votes: 9, targetVotes: 10, status: 'VOTING', voters: ['SID-RT13-001', 'SID-RT13-011'] }
+        ]
+    });
+
+    // Sesi login tidak pernah bocor ke payload cloud bersama
+    assert.equal('activeUserSid' in remoteCloudPayload, false);
+
+    // Perangkat 2 (Ibu Fitri - SID-RT13-020) di detik yang sama checkout 3 Kg Lele (sempat mendapat ID TX-RT13-951 sebelum Realtime masuk) & vote
+    const device2LocalState = {
+        activeUserSid: 'SID-RT13-020',
+        activeRole: 'KONSUMEN',
+        members: [{ sid: 'SID-RT13-011', rawNik: '1872010000000011' }, { sid: 'SID-RT13-041', rawNik: '1872010000000099', name: 'Warga Baru B' }],
+        listings: [{ ...baseListings[0], availableStockKg: 22, localAbsorbedKg: 13 }], // lokal baru memotong 3 Kg miliknya sendiri (25 -> 22)
+        transactions: [
+            {
+                id: 'TX-RT13-951',
+                producerSid: 'SID-RT13-006',
+                consumerSid: 'SID-RT13-020',
+                consumerName: 'Ibu Fitri Handayani',
+                listingId: 'list-006',
+                commodity: 'Ikan Lele Segar (Bioflok Kolam RT 13)',
+                quantityKg: 3,
+                orderStatus: 'MENUNGGU_KONFIRMASI',
+                stockDeducted: true
+            }
+        ],
+        demands: [
+            { id: 'dem-005', commodity: 'Bawang Merah', votes: 9, targetVotes: 10, status: 'VOTING', voters: ['SID-RT13-001', 'SID-RT13-020'] }
+        ]
+    };
+
+    mergeConcurrentCloudState(device2LocalState, remoteCloudPayload);
+
+    // 1. Sesi login Perangkat 2 tetap Ibu Fitri (SID-RT13-020)
+    assert.equal(device2LocalState.activeUserSid, 'SID-RT13-020');
+    // 2. Kedua pesanan selamat dengan ID unik (TX-RT13-951 & TX-RT13-952) dan stok terpotong total 2 + 3 = 5 Kg (25 -> 20 Kg)
+    assert.equal(device2LocalState.transactions.length, 2);
+    const txIds = device2LocalState.transactions.map(t => t.id).sort();
+    assert.deepEqual(txIds, ['TX-RT13-951', 'TX-RT13-952']);
+    assert.equal(device2LocalState.listings[0].availableStockKg, 20);
+    assert.equal(device2LocalState.listings[0].localAbsorbedKg, 15);
+    // 3. Kedua warga baru selamat tanpa tabrakan SID (SID-RT13-041 & SID-RT13-042)
+    assert.equal(device2LocalState.members.length, 3);
+    assert.equal(new Set(device2LocalState.members.map(m => m.sid)).size, 3);
+    // 4. Kedua suara voting warga tergabung (tembus kuorum 10 -> MENUNGGU_PEMASOK)
+    const mergedDem = device2LocalState.demands[0];
+    assert.equal(mergedDem.voters.includes('SID-RT13-011') && mergedDem.voters.includes('SID-RT13-020'), true);
+    assert.equal(mergedDem.votes, 10);
+    assert.equal(mergedDem.status, 'MENUNGGU_PEMASOK');
 });

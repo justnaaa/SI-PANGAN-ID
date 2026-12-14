@@ -127,3 +127,203 @@ export function applyCloudStateExtras(appState, p) {
     if (!Array.isArray(appState.inventoryAuditLogs)) appState.inventoryAuditLogs = [];
     return appState;
 }
+
+const ORDER_STATUS_RANK = Object.freeze({
+    MENUNGGU_KONFIRMASI: 1,
+    SIAP_DIAMBIL: 2,
+    SELESAI_LUNAS: 3,
+    DIBATALKAN: 4
+});
+
+function nextFreeTxId(existingIds) {
+    let maxNum = 950;
+    existingIds.forEach(id => {
+        const m = String(id || '').match(/^TX-RT13-(\d+)$/);
+        if (m) {
+            const n = parseInt(m[1], 10);
+            if (!Number.isNaN(n) && n > maxNum) maxNum = n;
+        }
+    });
+    let next = maxNum + 1;
+    let candidate = `TX-RT13-${String(next).padStart(3, '0')}`;
+    while (existingIds.has(candidate)) {
+        next += 1;
+        candidate = `TX-RT13-${String(next).padStart(3, '0')}`;
+    }
+    existingIds.add(candidate);
+    return candidate;
+}
+
+function nextFreeSid(existingSids) {
+    let maxNum = 40;
+    existingSids.forEach(sid => {
+        const m = String(sid || '').match(/^SID-RT13-(\d+)$/i);
+        if (m) {
+            const n = parseInt(m[1], 10);
+            if (!Number.isNaN(n) && n > maxNum) maxNum = n;
+        }
+    });
+    let next = maxNum + 1;
+    let candidate = `SID-RT13-${String(next).padStart(3, '0')}`;
+    while (existingSids.has(candidate)) {
+        next += 1;
+        candidate = `SID-RT13-${String(next).padStart(3, '0')}`;
+    }
+    existingSids.add(candidate);
+    return candidate;
+}
+
+/**
+ * Menggabungkan perubahan dari pengguna/perangkat lain yang masuk bersamaan (concurrent multi-user writes)
+ * sebelum state di-push ke Supabase, sehingga pesanan, pendaftaran warga, stok, dan suara voting
+ * dari banyak pengguna yang login bersamaan tidak saling menimpa.
+ */
+export function mergeConcurrentCloudState(localState, remotePayload) {
+    if (!localState || !remotePayload || typeof remotePayload !== 'object') return localState;
+
+    const activeSid = localState.activeUserSid || null;
+
+    // 1. Gabungkan Anggota / Pendaftaran Warga Baru secara aman (anti tabrakan SID)
+    if (Array.isArray(remotePayload.members) && Array.isArray(localState.members)) {
+        const localMembers = localState.members;
+        const usedSids = new Set(localMembers.map(m => m && m.sid).filter(Boolean));
+        remotePayload.members.forEach(m => { if (m && m.sid) usedSids.add(m.sid); });
+
+        remotePayload.members.forEach(rMem => {
+            if (!rMem || !rMem.sid) return;
+            const sameNikLocal = rMem.rawNik ? localMembers.find(l => l && l.rawNik === rMem.rawNik) : null;
+            if (sameNikLocal) return; // Orang yang sama sudah ada di state lokal
+
+            const sameSidLocal = localMembers.find(l => l && l.sid === rMem.sid);
+            if (sameSidLocal && sameSidLocal.rawNik && rMem.rawNik && sameSidLocal.rawNik !== rMem.rawNik) {
+                // Dua warga baru mendaftar di detik yang sama dan mendapat nomor SID urut yang sama
+                const reassignedSid = nextFreeSid(usedSids);
+                if (localState.activeUserSid === sameSidLocal.sid) {
+                    localState.activeUserSid = reassignedSid;
+                }
+                sameSidLocal.sid = reassignedSid;
+                localMembers.push(JSON.parse(JSON.stringify(rMem)));
+            } else if (!sameSidLocal) {
+                localMembers.push(JSON.parse(JSON.stringify(rMem)));
+            }
+        });
+    }
+
+    // 2. Gabungkan Produk Lapak dari Produsen Lain yang Upload Bersamaan
+    if (Array.isArray(remotePayload.listings) && Array.isArray(localState.listings)) {
+        const localListingIds = new Set(localState.listings.map(l => l && l.id).filter(Boolean));
+        remotePayload.listings.forEach(rList => {
+            if (!rList || !rList.id || localListingIds.has(rList.id)) return;
+            // Jangan munculkan kembali produk yang memang baru dihapus oleh produsen aktif sendiri
+            if (activeSid && rList.producerSid === activeSid) return;
+            localState.listings.unshift(JSON.parse(JSON.stringify(rList)));
+            localListingIds.add(rList.id);
+        });
+    }
+
+    // 3. Gabungkan Transaksi Pesanan Baru & Status Pesanan dari Pengguna Lain
+    if (Array.isArray(remotePayload.transactions) && Array.isArray(localState.transactions)) {
+        const localTxs = localState.transactions;
+        const allTxIds = new Set(localTxs.map(t => t && t.id).filter(Boolean));
+        remotePayload.transactions.forEach(t => { if (t && t.id) allTxIds.add(t.id); });
+
+        const newlyImportedRemoteTxs = [];
+        remotePayload.transactions.forEach(rTx => {
+            if (!rTx || !rTx.id) return;
+            const sameIdLocal = localTxs.find(l => l && l.id === rTx.id);
+            if (!sameIdLocal) {
+                const cloned = JSON.parse(JSON.stringify(rTx));
+                newlyImportedRemoteTxs.push(cloned);
+                return;
+            }
+            const isDifferentOrderCollision = (
+                (sameIdLocal.consumerSid || '') !== (rTx.consumerSid || '') ||
+                (sameIdLocal.producerSid || '') !== (rTx.producerSid || '') ||
+                (sameIdLocal.commodity || '') !== (rTx.commodity || '')
+            );
+            if (isDifferentOrderCollision) {
+                // Dua pembeli checkout di detik yang sama dan menghasilkan TX-RT13-NNN kembar -> beri ID urut berikutnya untuk transaksi lokal
+                sameIdLocal.id = nextFreeTxId(allTxIds);
+                newlyImportedRemoteTxs.push(JSON.parse(JSON.stringify(rTx)));
+                return;
+            }
+            // Transaksi yang sama: pertahankan status siklus pesanan yang lebih maju
+            const localRank = ORDER_STATUS_RANK[sameIdLocal.orderStatus] || 0;
+            const remoteRank = ORDER_STATUS_RANK[rTx.orderStatus] || 0;
+            if (remoteRank > localRank) {
+                sameIdLocal.orderStatus = rTx.orderStatus;
+                if (rTx.processedAt) sameIdLocal.processedAt = rTx.processedAt;
+                if (rTx.completedAt) sameIdLocal.completedAt = rTx.completedAt;
+                if (rTx.cancelledAt) sameIdLocal.cancelledAt = rTx.cancelledAt;
+                if (rTx.stockRestored) sameIdLocal.stockRestored = true;
+                if (rTx.stockDeducted) sameIdLocal.stockDeducted = true;
+            }
+        });
+
+        if (newlyImportedRemoteTxs.length > 0) {
+            // Sesuaikan stok listing lokal atas pesanan baru dari pembeli lain yang belum sempat terhitung
+            newlyImportedRemoteTxs.forEach(rTx => {
+                if (rTx.stockDeducted && rTx.orderStatus !== 'DIBATALKAN' && !rTx.stockRestored && Array.isArray(localState.listings)) {
+                    const targetListing = localState.listings.find(l =>
+                        l && (l.id === rTx.listingId || (l.producerSid === rTx.producerSid && l.commodity === rTx.commodity))
+                    );
+                    if (targetListing) {
+                        const qty = Number(rTx.quantityKg) || 0;
+                        targetListing.availableStockKg = Math.max(0, (Number(targetListing.availableStockKg) || 0) - qty);
+                        targetListing.localAbsorbedKg = (Number(targetListing.localAbsorbedKg) || 0) + qty;
+                    }
+                }
+            });
+            localState.transactions = [...newlyImportedRemoteTxs, ...localTxs];
+        }
+    }
+
+    // 4. Gabungkan Voting Musyawarah Pangan (Union SID Pemilih 1 SID = 1 Suara)
+    if (Array.isArray(remotePayload.demands) && Array.isArray(localState.demands)) {
+        const localDemands = localState.demands;
+        remotePayload.demands.forEach(rDem => {
+            if (!rDem || !rDem.id) return;
+            const lDem = localDemands.find(d => d && d.id === rDem.id);
+            if (!lDem) {
+                localDemands.unshift(JSON.parse(JSON.stringify(rDem)));
+                return;
+            }
+            const localVoters = new Set([...(lDem.voters || []), ...(lDem.votedSids || [])]);
+            const remoteVoters = [...(rDem.voters || []), ...(rDem.votedSids || [])];
+            let addedRemoteVoters = 0;
+            remoteVoters.forEach(sid => {
+                if (sid && !localVoters.has(sid)) {
+                    localVoters.add(sid);
+                    addedRemoteVoters += 1;
+                }
+            });
+            if (addedRemoteVoters > 0) {
+                const mergedArr = Array.from(localVoters);
+                lDem.voters = mergedArr;
+                lDem.votedSids = [...mergedArr];
+                lDem.votes = Math.max((Number(lDem.votes) || 0) + addedRemoteVoters, Number(rDem.votes) || 0, mergedArr.length);
+                const threshold = Number(lDem.targetVotes || lDem.threshold) || 10;
+                if (lDem.votes >= threshold && lDem.status === 'VOTING') {
+                    lDem.status = 'MENUNGGU_PEMASOK';
+                }
+            }
+        });
+    }
+
+    // 5. Gabungkan Riwayat Audit & Periode Buku Besar
+    const mergeById = (localArr, remoteArr) => {
+        if (!Array.isArray(remoteArr)) return Array.isArray(localArr) ? localArr : [];
+        const base = Array.isArray(localArr) ? localArr : [];
+        const seen = new Set(base.map(x => x && x.id).filter(Boolean));
+        const extra = remoteArr.filter(x => x && x.id && !seen.has(x.id));
+        return extra.length > 0 ? [...extra, ...base] : base;
+    };
+    localState.moderationLogs = mergeById(localState.moderationLogs, remotePayload.moderationLogs);
+    localState.b2bSurplusHistory = mergeById(localState.b2bSurplusHistory, remotePayload.b2bSurplusHistory);
+    localState.inventoryAuditLogs = mergeById(localState.inventoryAuditLogs, remotePayload.inventoryAuditLogs);
+    if (Array.isArray(remotePayload.closedPeriods)) {
+        localState.closedPeriods = Array.from(new Set([...(localState.closedPeriods || []), ...remotePayload.closedPeriods]));
+    }
+
+    return localState;
+}
