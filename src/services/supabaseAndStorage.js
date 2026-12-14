@@ -25,6 +25,37 @@ export function initSupabaseAndStorageService() {
         let liveRealtimeChannel = null;
         let livePollTimer = null;
         let hasCompletedInitialPull = false;
+        let deferredPullAfterTypingBound = false;
+
+        function isUserActivelyTyping() {
+            if (typeof document === 'undefined' || !document.activeElement) return false;
+            const el = document.activeElement;
+            const tag = (el.tagName || '').toUpperCase();
+            if (el.disabled || el.readOnly) return false;
+            if (tag === 'TEXTAREA') return true;
+            if (tag === 'INPUT') {
+                const t = String(el.type || 'text').toLowerCase();
+                return !['hidden', 'checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'range', 'color'].includes(t);
+            }
+            return false;
+        }
+
+        function schedulePullAfterTyping() {
+            if (deferredPullAfterTypingBound || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+            deferredPullAfterTypingBound = true;
+            const onFocusOut = () => {
+                setTimeout(() => {
+                    if (!isUserActivelyTyping()) {
+                        deferredPullAfterTypingBound = false;
+                        if (typeof document.removeEventListener === 'function') {
+                            document.removeEventListener('focusout', onFocusOut);
+                        }
+                        window.pullDataFromSupabaseNow(false);
+                    }
+                }, 120);
+            };
+            document.addEventListener('focusout', onFocusOut);
+        }
 
         // Standar Konsumsi Pangan Bapanas (Badan Pangan Nasional) per Jiwa per Bulan
         const BAPANAS_STANDARDS_PER_CAPITA_MONTH = {
@@ -543,6 +574,10 @@ export function initSupabaseAndStorageService() {
         async function checkForCloudUpdates() {
             if (!supabaseClient || isCloudSyncInFlight || isCloudPullInFlight) return;
             if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+            if (isUserActivelyTyping()) {
+                schedulePullAfterTyping();
+                return;
+            }
             try {
                 if (hasPendingCloudSync) {
                     await window.syncAllDataToSupabaseNow(false);
@@ -727,6 +762,10 @@ export function initSupabaseAndStorageService() {
         window.pullDataFromSupabaseNow = async function pullDataFromSupabaseNow(showNotification = false, options = {}) {
             if (!supabaseClient || isCloudPullInFlight) return;
             if (isCloudSyncInFlight && !options.force) return;
+            if (hasCompletedInitialPull && !showNotification && !options.force && isUserActivelyTyping()) {
+                schedulePullAfterTyping();
+                return;
+            }
             isCloudPullInFlight = true;
             try {
                 const { data, error } = await supabaseClient

@@ -41,6 +41,45 @@ window.toggleGatePinVisibility = function toggleGatePinVisibility(inputId, iconI
     input.focus({ preventScroll: true });
 };
 
+const NON_KEYBOARD_INPUT_TYPES = new Set([
+    'hidden', 'checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'range', 'color', 'image'
+]);
+
+function resolveEditableField(target) {
+    if (!target || typeof target.closest !== 'function') return null;
+    let el = target.closest('input, textarea');
+    if (!el) {
+        const lbl = target.closest('label[for]');
+        if (lbl && lbl.htmlFor) el = document.getElementById(lbl.htmlFor);
+    }
+    if (!el || el.disabled || el.readOnly) return null;
+    const tag = (el.tagName || '').toUpperCase();
+    if (tag === 'TEXTAREA') return el;
+    if (tag === 'INPUT') {
+        const type = String(el.getAttribute('type') || 'text').toLowerCase();
+        if (NON_KEYBOARD_INPUT_TYPES.has(type)) return null;
+        return el;
+    }
+    return null;
+}
+
+function prepareMobileKeyboardAttributes(el) {
+    if (!el || el.dataset.mobileKbdReady) return;
+    el.dataset.mobileKbdReady = '1';
+    if (!el.getAttribute('autocomplete')) el.setAttribute('autocomplete', 'off');
+    el.setAttribute('data-lpignore', 'true');
+    el.setAttribute('data-1p-ignore', 'true');
+    if ((el.tagName || '').toUpperCase() === 'INPUT') {
+        const type = String(el.getAttribute('type') || 'text').toLowerCase();
+        if (type === 'number' && !el.getAttribute('inputmode')) {
+            const step = String(el.getAttribute('step') || '1');
+            el.setAttribute('inputmode', step.includes('.') ? 'decimal' : 'numeric');
+        } else if (type === 'text' && !el.getAttribute('inputmode')) {
+            el.setAttribute('inputmode', 'text');
+        }
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     ['gateLoginPin', 'gateRegPin'].forEach(id => {
         const el = document.getElementById(id);
@@ -55,23 +94,21 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Pastikan seluruh kolom input login & pendaftaran di PWA Standalone terfokus seketika saat disentuh
-    const gateEditableIds = [
-        'gateLoginIdentity', 'gateLoginPin',
-        'gateRegNik', 'gateRegName', 'gateRegPin', 'gateRegAddress',
-        'gateRegCommodity', 'gateRegCapacityKg', 'gateRegFamilySize',
-        'gateRegBeras', 'gateRegSayur', 'gateRegTelur', 'gateRegIkan', 'gateRegAyam', 'gateRegTempe'
-    ];
-    gateEditableIds.forEach(id => {
-        const el = document.getElementById(id);
-        if (!el || el.dataset.pwaFocusBound) return;
-        el.dataset.pwaFocusBound = '1';
-        el.readOnly = false;
-        el.disabled = false;
+    // Pastikan seluruh input awal halaman Login & Daftar Akun Baru tidak terkunci dan siap keyboard mobile
+    document.querySelectorAll('input, textarea').forEach((el) => {
+        if (!el.hasAttribute('readonly') && !el.hasAttribute('disabled')) {
+            prepareMobileKeyboardAttributes(el);
+        }
+    });
 
+    // Delegasi Universal (Seluruh Halaman, Form Pendaftaran, Pencarian, & Semua Modal):
+    // Memastikan keyboard virtual selalu muncul di PWA Mobile Standalone tanpa terhalang autofill/scroll
+    if (!document.documentElement.dataset.globalPwaKbdBound) {
+        document.documentElement.dataset.globalPwaKbdBound = '1';
         let touchStartX = 0;
         let touchStartY = 0;
-        el.addEventListener('touchstart', (ev) => {
+
+        document.addEventListener('touchstart', (ev) => {
             const t = ev.touches && ev.touches[0];
             if (t) {
                 touchStartX = t.clientX;
@@ -79,30 +116,41 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }, { passive: true });
 
-        el.addEventListener('touchend', (ev) => {
+        document.addEventListener('touchend', (ev) => {
             const t = ev.changedTouches && ev.changedTouches[0];
             if (t && (Math.abs(t.clientX - touchStartX) > 12 || Math.abs(t.clientY - touchStartY) > 12)) {
-                return; // Abaikan gerakan scroll jari
+                return; // Abaikan sapuan scroll layar
             }
-            if (document.activeElement !== el) {
-                el.focus({ preventScroll: false });
+            const field = resolveEditableField(ev.target);
+            if (!field) return;
+            prepareMobileKeyboardAttributes(field);
+            if (document.activeElement !== field) {
+                field.focus({ preventScroll: false });
             }
         }, { passive: true });
 
-        el.addEventListener('click', () => {
-            if (document.activeElement !== el) {
-                el.focus({ preventScroll: false });
+        document.addEventListener('click', (ev) => {
+            const field = resolveEditableField(ev.target);
+            if (!field) return;
+            prepareMobileKeyboardAttributes(field);
+            if (document.activeElement !== field) {
+                field.focus({ preventScroll: false });
             }
         });
 
-        el.addEventListener('focus', () => {
+        document.addEventListener('focusin', (ev) => {
+            const field = resolveEditableField(ev.target);
+            if (!field) return;
+            prepareMobileKeyboardAttributes(field);
             setTimeout(() => {
                 try {
-                    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                    if (document.activeElement === field && typeof field.scrollIntoView === 'function') {
+                        field.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                    }
                 } catch (_) {}
             }, 220);
         });
-    });
+    }
 });
 
 // 3. Pastikan inisialisasi DOM berjalan baik jika dokumen sudah selesai dimuat sebelum module dieksekusi
