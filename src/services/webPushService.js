@@ -57,28 +57,64 @@ export function initWebPushService() {
         const btn = document.getElementById('headerPushNotifBtn');
         const label = document.getElementById('headerPushNotifLabel');
         const icon = document.getElementById('headerPushNotifIcon');
-        if (!btn) return;
+        const sideBtn = document.getElementById('sidebarPushNotifBtn');
+        const sideIcon = document.getElementById('sidebarPushNotifIcon');
+        const sideLabel = document.getElementById('sidebarPushNotifLabel');
+        const sideBadge = document.getElementById('sidebarPushNotifBadge');
+        const ordersBanner = document.getElementById('ordersPushNotifBanner');
 
         if (!isWebPushSupported()) {
-            btn.classList.add('hidden');
+            if (btn) btn.classList.add('hidden');
+            if (sideBtn) sideBtn.classList.add('hidden');
+            if (ordersBanner) ordersBanner.classList.add('hidden');
             return;
         }
         const perm = window.Notification.permission;
         if (perm === 'granted') {
-            btn.className = 'hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-all cursor-pointer shrink-0';
+            if (btn) {
+                btn.className = 'hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-all cursor-pointer shrink-0';
+                btn.title = 'Notifikasi HP (Layar Terkunci) Aktif';
+            }
             if (icon) icon.className = 'fa-solid fa-bell text-emerald-600 text-xs';
             if (label) label.textContent = 'Notif Aktif';
-            btn.title = 'Notifikasi HP (Layar Terkunci) Aktif';
+            if (sideBtn) sideBtn.className = 'w-full p-3 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 text-left text-xs font-bold transition flex items-center justify-between gap-2 cursor-pointer';
+            if (sideIcon) sideIcon.className = 'fa-solid fa-bell text-emerald-600 text-sm shrink-0';
+            if (sideLabel) sideLabel.textContent = 'Notifikasi HP Aktif';
+            if (sideBadge) {
+                sideBadge.textContent = 'ON';
+                sideBadge.className = 'px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-200 text-emerald-900 shrink-0';
+            }
+            if (ordersBanner) ordersBanner.classList.add('hidden');
         } else if (perm === 'denied') {
-            btn.className = 'hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-100 text-stone-500 text-xs font-bold transition-all cursor-pointer shrink-0';
+            if (btn) {
+                btn.className = 'hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-100 text-stone-500 text-xs font-bold transition-all cursor-pointer shrink-0';
+                btn.title = 'Izin notifikasi diblokir di pengaturan browser HP Anda';
+            }
             if (icon) icon.className = 'fa-solid fa-bell-slash text-stone-400 text-xs';
             if (label) label.textContent = 'Notif Diblokir';
-            btn.title = 'Izin notifikasi diblokir di pengaturan browser HP Anda';
+            if (sideBtn) sideBtn.className = 'w-full p-3 rounded-xl border border-stone-200 bg-stone-100 text-stone-600 text-left text-xs font-bold transition flex items-center justify-between gap-2 cursor-pointer';
+            if (sideIcon) sideIcon.className = 'fa-solid fa-bell-slash text-stone-400 text-sm shrink-0';
+            if (sideLabel) sideLabel.textContent = 'Notif Diblokir Browser';
+            if (sideBadge) {
+                sideBadge.textContent = 'BLOKIR';
+                sideBadge.className = 'px-2 py-0.5 rounded-md text-[10px] font-bold bg-stone-200 text-stone-700 shrink-0';
+            }
+            if (ordersBanner) ordersBanner.classList.add('hidden');
         } else {
-            btn.className = 'hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-all cursor-pointer shrink-0';
+            if (btn) {
+                btn.className = 'hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-all cursor-pointer shrink-0';
+                btn.title = 'Klik untuk mengaktifkan notifikasi bubble HP meski layar mati/aplikasi ditutup';
+            }
             if (icon) icon.className = 'fa-regular fa-bell text-amber-600 text-xs animate-pulse';
             if (label) label.textContent = 'Aktifkan Notif';
-            btn.title = 'Klik untuk mengaktifkan notifikasi bubble HP meski layar mati/aplikasi ditutup';
+            if (sideBtn) sideBtn.className = 'w-full p-3 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-left text-xs font-bold transition flex items-center justify-between gap-2 cursor-pointer';
+            if (sideIcon) sideIcon.className = 'fa-regular fa-bell text-amber-600 text-sm shrink-0';
+            if (sideLabel) sideLabel.textContent = 'Aktifkan Notifikasi HP';
+            if (sideBadge) {
+                sideBadge.textContent = 'OFF';
+                sideBadge.className = 'px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-200 text-amber-900 shrink-0';
+            }
+            if (ordersBanner) ordersBanner.classList.remove('hidden');
         }
     };
 

@@ -578,6 +578,17 @@
                 </nav>
             </div>
 
+            <!-- Sidebar Notifikasi Bubble HP (Untuk Semua Perangkat termasuk Mobile) -->
+            <button id="sidebarPushNotifBtn" type="button" onclick="enableWebPushForCurrentUser()"
+                class="hidden w-full p-3 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-left text-xs font-bold transition flex items-center justify-between gap-2 cursor-pointer">
+                <span class="flex items-center gap-2 min-w-0">
+                    <i id="sidebarPushNotifIcon" class="fa-regular fa-bell text-amber-600 text-sm shrink-0"></i>
+                    <span id="sidebarPushNotifLabel" class="truncate">Aktifkan Notifikasi HP</span>
+                </span>
+                <span id="sidebarPushNotifBadge"
+                    class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-200 text-amber-900 shrink-0">OFF</span>
+            </button>
+
             <!-- Sidebar PWA Download / Install Card (Side Bar 1) -->
             <div id="sidebarPwaCard"
                 class="p-3.5 rounded-xl bg-gradient-to-br from-forest-800 to-forest-900 text-white shadow-xs border border-forest-700/70 space-y-2.5">
@@ -1687,6 +1698,23 @@
                  TAB ORDERS: PESANAN SAYA (KONSUMEN) & PESANAN MASUK (PRODUSEN/ADMIN) (#tab-orders)
                  ================================================================= -->
             <section id="tab-orders" class="tab-pane hidden space-y-4">
+                <!-- Banner Aktivasi Notifikasi Bubble HP (Tampil di Mobile & Desktop jika izin belum aktif) -->
+                <div id="ordersPushNotifBanner"
+                    class="hidden p-3.5 sm:p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                    <div class="flex items-start gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 text-sm">
+                            <i class="fa-solid fa-bell"></i>
+                        </div>
+                        <div>
+                            <strong class="text-stone-900 block">Aktifkan Notifikasi Bubble HP</strong>
+                            <p class="text-[11px] text-stone-600">Agar pesanan baru &amp; status siap ambil tetap masuk meski layar HP terkunci atau aplikasi ditutup.</p>
+                        </div>
+                    </div>
+                    <button type="button" onclick="enableWebPushForCurrentUser()"
+                        class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shrink-0 transition cursor-pointer shadow-xs">
+                        Aktifkan Sekarang
+                    </button>
+                </div>
 
                 <!-- 1. TAMPILAN KHUSUS KONSUMEN: PESANAN SAYA & CHAT WA PRODUSEN -->
                 <div id="consumerOrdersView" class="space-y-4">

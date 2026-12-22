@@ -1754,7 +1754,8 @@ export function initAuthAndRoleController() {
                 const role = window.appState.isAdminLoggedIn ? 'ADMIN' : (window.appState.activeRole || 'KONSUMEN');
                 if (role === 'ADMIN') window.aiForecastScope = 'ALL';
                 setActiveRole(role);
-                switchTab('tab-sid');
+                const initialTab = window.location.hash === '#tab-orders' ? 'tab-orders' : 'tab-sid';
+                switchTab(initialTab);
             }
             initSupabaseConnection();
         });
