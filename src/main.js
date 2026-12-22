@@ -10,6 +10,7 @@ import { initPriceAdvisorEngine } from './ai/priceAdvisorEngine.js';
 import { initAiForecastAndSurplusEngine } from './ai/aiForecastAndSurplus.js';
 import { initReceiptPdfService } from './services/receiptPdfService.js';
 import { initSupabaseAndStorageService } from './services/supabaseAndStorage.js';
+import { initWebPushService } from './services/webPushService.js';
 import { initAuthAndRoleController } from './controllers/authAndRoleController.js';
 
 // 1. Inisialisasi Master Data 40 KK, Katalog Komoditas, & Fondasi Bersama (Fase 0)
@@ -22,6 +23,7 @@ initPriceAdvisorEngine();
 initAiForecastAndSurplusEngine();
 initReceiptPdfService();
 initSupabaseAndStorageService();
+initWebPushService();
 initAuthAndRoleController();
 
 // 2b. Proyeksi Admin: satu sumber (mingguan per produsen); proyeksi 3 hari lama tidak lagi menimpa kartu

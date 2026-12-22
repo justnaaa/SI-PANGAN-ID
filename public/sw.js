@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sipangan-pwa-v1.4';
+const CACHE_NAME = 'sipangan-pwa-v1.5';
 
 const PRECACHE_ASSETS = [
   '/',
@@ -105,4 +105,58 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
+});
+
+// Web Push Notification (Muncul sebagai notifikasi bubble meski layar HP terkunci / aplikasi ditutup)
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'SI-PANGAN ID',
+    body: 'Ada pembaruan pesanan pangan warga RT 13.',
+    url: '/#tab-orders',
+    tag: 'sipangan-order'
+  };
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    }
+  } catch (_) {
+    try {
+      const text = event.data ? event.data.text() : '';
+      if (text) payload.body = text;
+    } catch (_) {}
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      vibrate: [200, 100, 200],
+      tag: payload.tag || 'sipangan-order',
+      renotify: true,
+      data: { url: payload.url || '/#tab-orders' }
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification && event.notification.data && event.notification.data.url) || '/#tab-orders';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          client.focus();
+          if (targetUrl.includes('#tab-orders')) {
+            client.postMessage({ type: 'OPEN_TAB', tabId: 'tab-orders' });
+          }
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
+  );
 });

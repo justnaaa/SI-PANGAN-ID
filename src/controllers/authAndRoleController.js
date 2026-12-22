@@ -532,6 +532,15 @@ export function initAuthAndRoleController() {
                 if (typeof window.renderProducerOrders === 'function') window.renderProducerOrders();
                 if (typeof window.renderPersonalConsumerOrders === 'function') window.renderPersonalConsumerOrders();
                 if (typeof window.renderPerProducerAiForecast === 'function') window.renderPerProducerAiForecast();
+                if (typeof window.sendPushNotificationToSid === 'function' && tx.consumerSid) {
+                    window.sendPushNotificationToSid({
+                        targetSid: tx.consumerSid,
+                        title: 'Pesanan Siap Diambil! (SI-PANGAN ID)',
+                        body: `${tx.quantityKg} Kg ${tx.commodity} dari ${tx.producerName} sudah disiapkan.`,
+                        url: '/#tab-orders',
+                        tag: `order-${tx.id}`
+                    });
+                }
                 viewTransactionReceipt(tx.id);
                 return;
             }
@@ -548,6 +557,18 @@ export function initAuthAndRoleController() {
                 if (typeof window.renderProducerOrders === 'function') window.renderProducerOrders();
                 if (typeof window.renderPersonalConsumerOrders === 'function') window.renderPersonalConsumerOrders();
                 if (typeof window.renderPerProducerAiForecast === 'function') window.renderPerProducerAiForecast();
+                if (typeof window.sendPushNotificationToSid === 'function') {
+                    const notifySid = isBuyerConfirmingReceipt ? tx.producerSid : tx.consumerSid;
+                    if (notifySid) {
+                        window.sendPushNotificationToSid({
+                            targetSid: notifySid,
+                            title: 'Pesanan Selesai & Lunas (SI-PANGAN ID)',
+                            body: `Transaksi ${tx.id} (${tx.quantityKg} Kg ${tx.commodity}) telah selesai lunas.`,
+                            url: '/#tab-orders',
+                            tag: `order-${tx.id}`
+                        });
+                    }
+                }
                 showToast('Pesanan Selesai', `Pesanan ${tx.id} telah selesai dan diterima oleh pembeli.`, 'success');
                 viewTransactionReceipt(tx.id);
                 return;
@@ -1663,6 +1684,8 @@ export function initAuthAndRoleController() {
             if (typeof renderProducerWorkspaceAndAutoAi === 'function') renderProducerWorkspaceAndAutoAi();
             if (typeof renderAdminMonevSummary === 'function') renderAdminMonevSummary();
             if (typeof renderMobileBottomNav === 'function') renderMobileBottomNav();
+            if (typeof window.updateWebPushUiButton === 'function') window.updateWebPushUiButton();
+            if (typeof window.syncExistingPushSubscription === 'function') window.syncExistingPushSubscription();
         };
 
         const _prevRenderAll = window.renderAll;
@@ -1685,6 +1708,8 @@ export function initAuthAndRoleController() {
             if (typeof renderProducerWorkspaceAndAutoAi === 'function') renderProducerWorkspaceAndAutoAi();
             if (typeof renderAdminMonevSummary === 'function') renderAdminMonevSummary();
             if (typeof renderMobileBottomNav === 'function') renderMobileBottomNav();
+            if (typeof window.updateWebPushUiButton === 'function') window.updateWebPushUiButton();
+            if (typeof window.syncExistingPushSubscription === 'function') window.syncExistingPushSubscription();
         };
 
         // Update handleGateLoginSubmit & logoutCitizenAccount untuk sinkronisasi PWA Remember Me

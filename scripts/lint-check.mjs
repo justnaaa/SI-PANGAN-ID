@@ -9,6 +9,7 @@ const filesToCheck = [
     'src/controllers/coreAppController.js',
     'src/controllers/authAndRoleController.js',
     'src/services/supabaseAndStorage.js',
+    'src/services/webPushService.js',
     'src/services/receiptPdfService.js',
     'src/ai/priceAdvisorEngine.js',
     'src/ai/aiForecastAndSurplus.js'

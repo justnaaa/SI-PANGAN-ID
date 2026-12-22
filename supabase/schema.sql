@@ -129,4 +129,23 @@ EXCEPTION WHEN OTHERS THEN
     NULL;
 END $$;
 
--- Storage bucket & RPC: TIDAK dipakai kode (tidak ada supabase.storage / rpc).
+-- 4. Langganan Web Push Notification (Notifikasi Bubble saat layar HP mati / aplikasi ditutup)
+CREATE TABLE IF NOT EXISTS public.push_subscriptions (
+    endpoint     text PRIMARY KEY,
+    sid          text NOT NULL,
+    role         text DEFAULT 'KONSUMEN',
+    subscription jsonb NOT NULL,
+    user_agent   text DEFAULT '',
+    updated_at   timestamptz DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_sid
+    ON public.push_subscriptions (sid);
+
+ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "app_full_access_push_subscriptions" ON public.push_subscriptions;
+CREATE POLICY "app_full_access_push_subscriptions" ON public.push_subscriptions
+    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+-- Storage bucket & RPC: TIDAK dipakai kode (tidak ada supabase.storage).

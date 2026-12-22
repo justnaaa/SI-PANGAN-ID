@@ -26,10 +26,11 @@ $RECYCLE.BIN/
 .idea/
 *.swp
 
-# Scratch & Demo Video Assets (Not pushed to GitHub)
+# Scratch & Demo Assets (Not pushed to GitHub)
 scratch/
 video_demo/
 [Vv]ideo_[Dd]emo/
+demoday/
 
 # Private Research Documents & Reports (Not for public repo)
 From QA/

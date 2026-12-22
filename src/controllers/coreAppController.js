@@ -2055,6 +2055,16 @@ export function initCoreAppController() {
             if (typeof window.renderMyOwnKkSummaryCard === 'function') window.renderMyOwnKkSummaryCard();
             if (typeof window.renderPersonalConsumerOrders === 'function') window.renderPersonalConsumerOrders();
             showToast("Pesanan Berhasil Dibuat!", `Pesanan ${txId} (${qty} ${listing.unit || 'Kg'} ${listing.commodity}) menunggu konfirmasi produsen.`, "success");
+            if (typeof window.sendPushNotificationToSid === 'function' && listing.producerSid) {
+                const buyerName = consumer ? consumer.name : 'Warga RT 13';
+                window.sendPushNotificationToSid({
+                    targetSid: listing.producerSid,
+                    title: 'Pesanan Baru Masuk! (SI-PANGAN ID)',
+                    body: `${buyerName} memesan ${qty} ${listing.unit || 'Kg'} ${listing.commodity} (${formatRupiah(amounts.total)}).`,
+                    url: '/#tab-orders',
+                    tag: `order-${txId}`
+                });
+            }
         }
 
         window.handleExecuteSurplusSpillover = function handleExecuteSurplusSpillover(e) {

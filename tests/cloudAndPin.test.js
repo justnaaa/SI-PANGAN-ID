@@ -288,3 +288,41 @@ test('Multi-user concurrent login & transaksi bersamaan: sesi per perangkat terp
     assert.equal(mergedDem.votes, 10);
     assert.equal(mergedDem.status, 'MENUNGGU_PEMASOK');
 });
+
+test('Web Push VAPID key decoding & sendPushNotificationToSid payload dispatch', async () => {
+    const { VAPID_PUBLIC_KEY, urlBase64ToUint8Array, initWebPushService } = await import('../src/services/webPushService.js');
+    const decoded = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+    assert.equal(decoded.length, 65);
+    assert.equal(decoded[0], 0x04);
+
+    const origWindow = globalThis.window;
+    const origFetch = globalThis.fetch;
+    globalThis.window = globalThis;
+    try {
+        initWebPushService();
+        globalThis.SIPANGAN_OFFLINE_MODE = true;
+        const skipped = await globalThis.sendPushNotificationToSid({ targetSid: 'SID-RT13-006', title: 'Test' });
+        assert.equal(skipped.skipped, true);
+
+        globalThis.SIPANGAN_OFFLINE_MODE = false;
+        globalThis.SUPABASE_URL = 'https://example.supabase.co';
+        globalThis.SUPABASE_ANON_KEY = 'anon-key';
+        let captured = null;
+        globalThis.fetch = async (url, init) => {
+            captured = { url, body: JSON.parse(init.body) };
+            return { ok: true, json: async () => ({ ok: true, sent: 1 }) };
+        };
+        const res = await globalThis.sendPushNotificationToSid({
+            targetSid: 'SID-RT13-006',
+            title: 'Pesanan Baru Masuk!',
+            body: 'Ibu Siti memesan 2 Kg Ikan Lele.'
+        });
+        assert.equal(res.ok, true);
+        assert.equal(captured.url, 'https://example.supabase.co/functions/v1/send-order-push');
+        assert.equal(captured.body.targetSid, 'SID-RT13-006');
+    } finally {
+        globalThis.window = origWindow;
+        globalThis.fetch = origFetch;
+        delete globalThis.SIPANGAN_OFFLINE_MODE;
+    }
+});
