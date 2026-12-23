@@ -501,9 +501,116 @@ export function initPriceAdvisorEngine() {
             renderFluctuationChart(commodityKey);
         }
 
+        // Model Machine Learning by-system: Ordinary Least Squares (OLS) + Holt Linear Smoothing
+        function computeOlsPriceForecast(dataObj, commodityKey) {
+            const baseHist = Array.isArray(dataObj.historical) ? dataObj.historical.slice(0, 8) : [];
+            if (baseHist.length < 3) {
+                return {
+                    historical: baseHist,
+                    prediction: dataObj.prediction || [],
+                    predictionH3: dataObj.predictionH3 || dataObj.marketPrice,
+                    deltaText: dataObj.deltaText || '0%',
+                    trendType: dataObj.trendType || 'STABLE',
+                    trendBadgeText: dataObj.trendBadgeText || 'Stabil',
+                    trendBadgeClass: dataObj.trendBadgeClass || 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                };
+            }
+
+            const hist = [...baseHist];
+            // Gabungkan sinyal harga transaksi lokal yang valid jika tersedia di appState
+            const txs = (window.appState && Array.isArray(window.appState.transactions)) ? window.appState.transactions : [];
+            const keyword = String(commodityKey || '').split('(')[0].trim().toLowerCase().split(/\s+/).slice(0, 2).join(' ');
+            const validTxs = txs.filter(t =>
+                t && !t.isInvalidSelfBuying && t.orderStatus !== 'DIBATALKAN' &&
+                Number(t.unitPrice) > 0 && keyword && String(t.commodity || '').toLowerCase().includes(keyword)
+            );
+            if (validTxs.length > 0) {
+                const avgTxPrice = validTxs.reduce((s, t) => s + Number(t.unitPrice), 0) / validTxs.length;
+                // Kalibrasi lembut titik Hari Ini agar selaras dengan realisasi komunitas tanpa merusak skala pasar
+                hist[hist.length - 1] = Math.round((hist[hist.length - 1] * 0.85 + avgTxPrice * 0.15) / 100) * 100;
+            }
+
+            const n = hist.length;
+            let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
+            for (let i = 0; i < n; i++) {
+                sumX += i;
+                sumY += hist[i];
+                sumXY += i * hist[i];
+                sumXX += i * i;
+            }
+            const denom = (n * sumXX) - (sumX * sumX);
+            const slope = denom !== 0 ? ((n * sumXY) - (sumX * sumY)) / denom : 0;
+            const intercept = (sumY - slope * sumX) / n;
+
+            // Holt's Linear Exponential Smoothing (alpha=0.45, beta=0.25)
+            let level = hist[0];
+            let trend = hist[1] - hist[0];
+            const alpha = 0.45, beta = 0.25;
+            for (let i = 1; i < n; i++) {
+                const prevLevel = level;
+                level = alpha * hist[i] + (1 - alpha) * (level + trend);
+                trend = beta * (level - prevLevel) + (1 - beta) * trend;
+            }
+
+            // R² untuk metrik evaluasi internal
+            const meanY = sumY / n;
+            let ssTot = 0, ssRes = 0;
+            for (let i = 0; i < n; i++) {
+                const yHat = intercept + slope * i;
+                ssTot += Math.pow(hist[i] - meanY, 2);
+                ssRes += Math.pow(hist[i] - yHat, 2);
+            }
+            const rSquared = ssTot > 0 ? Math.max(0, Math.min(1, 1 - (ssRes / ssTot))) : 1;
+
+            const lastActual = hist[n - 1];
+            const f1 = Math.max(500, Math.round(((intercept + slope * n) * 0.4 + (level + trend * 1) * 0.6) / 100) * 100);
+            const f2 = Math.max(500, Math.round(((intercept + slope * (n + 1)) * 0.4 + (level + trend * 2) * 0.6) / 100) * 100);
+            const f3 = Math.max(500, Math.round(((intercept + slope * (n + 2)) * 0.4 + (level + trend * 3) * 0.6) / 100) * 100);
+
+            const diff = f3 - lastActual;
+            const pct = lastActual > 0 ? (diff / lastActual) * 100 : 0;
+            const sign = diff >= 0 ? '+' : '-';
+            const absDiffStr = Math.abs(diff).toLocaleString('id-ID');
+            const pctStr = `${diff >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+            const deltaText = `${sign}Rp ${absDiffStr} (${pctStr})`;
+
+            let trendType = 'STABLE';
+            let trendBadgeText = `Tren Stabil (${pctStr})`;
+            let trendBadgeClass = 'bg-emerald-100 text-emerald-800 border-emerald-200';
+            if (pct >= 2.0) {
+                trendType = 'UP';
+                trendBadgeText = `Tren Naik (${pctStr})`;
+                trendBadgeClass = 'bg-rose-100 text-rose-800 border-rose-200';
+            } else if (pct <= -2.0) {
+                trendType = 'DOWN';
+                trendBadgeText = `Tren Turun (${pctStr})`;
+                trendBadgeClass = 'bg-emerald-100 text-emerald-800 border-emerald-200';
+            }
+
+            if (!window.LAST_PRICE_ML_METRICS) window.LAST_PRICE_ML_METRICS = {};
+            window.LAST_PRICE_ML_METRICS[commodityKey] = {
+                model: 'OLS Linear Regression + Holt Smoothing',
+                slopePerDay: Math.round(slope),
+                rSquared: Number(rSquared.toFixed(3)),
+                sampleTransactions: validTxs.length,
+                forecastH1ToH3: [f1, f2, f3]
+            };
+
+            return {
+                historical: hist,
+                prediction: [null, null, null, null, null, null, null, lastActual, f1, f2, f3],
+                predictionH3: f3,
+                deltaText,
+                trendType,
+                trendBadgeText,
+                trendBadgeClass
+            };
+        }
+
         window.renderFluctuationChart = function renderFluctuationChart(commodityKey) {
             const dataObj = FLUCTUATION_DATA[commodityKey] || FLUCTUATION_DATA["Beras Premium Lokal (Ciherang/IR64)"];
             if (!dataObj) return;
+            const mlForecast = computeOlsPriceForecast(dataObj, commodityKey);
 
             // 1. Perbarui teks info harga & kotak advisory
             const titleEl = document.getElementById('fluctCommodityTitle');
@@ -518,14 +625,14 @@ export function initPriceAdvisorEngine() {
 
             if (titleEl) titleEl.textContent = commodityKey;
             if (trendBadge) {
-                trendBadge.className = `px-2 py-0.5 rounded-full text-[10px] font-bold border ${dataObj.trendBadgeClass}`;
-                const icon = dataObj.trendType === 'UP' ? 'fa-arrow-trend-up' : (dataObj.trendType === 'DOWN' ? 'fa-arrow-trend-down' : 'fa-equals');
-                trendBadge.innerHTML = `<i class="fa-solid ${icon} mr-1"></i> ${dataObj.trendBadgeText}`;
+                trendBadge.className = `px-2 py-0.5 rounded-full text-[10px] font-bold border ${mlForecast.trendBadgeClass}`;
+                const icon = mlForecast.trendType === 'UP' ? 'fa-arrow-trend-up' : (mlForecast.trendType === 'DOWN' ? 'fa-arrow-trend-down' : 'fa-equals');
+                trendBadge.innerHTML = `<i class="fa-solid ${icon} mr-1"></i> ${mlForecast.trendBadgeText}`;
             }
             if (pengepulDisplay) pengepulDisplay.textContent = formatRupiah(dataObj.pengepulPrice);
-            if (marketDisplay) marketDisplay.textContent = formatRupiah(dataObj.marketPrice);
-            if (predictionDisplay) predictionDisplay.textContent = formatRupiah(dataObj.predictionH3);
-            if (deltaDisplay) deltaDisplay.textContent = dataObj.deltaText;
+            if (marketDisplay) marketDisplay.textContent = formatRupiah(mlForecast.historical[mlForecast.historical.length - 1] || dataObj.marketPrice);
+            if (predictionDisplay) predictionDisplay.textContent = formatRupiah(mlForecast.predictionH3);
+            if (deltaDisplay) deltaDisplay.textContent = mlForecast.deltaText;
             if (volatilityBadge) {
                 volatilityBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded-full ${dataObj.volatilityClass}`;
                 volatilityBadge.textContent = dataObj.volatilityText;
@@ -552,7 +659,7 @@ export function initPriceAdvisorEngine() {
                     datasets: [
                         {
                             label: 'Historis Riil Pasar Metro',
-                            data: dataObj.historical,
+                            data: mlForecast.historical,
                             borderColor: '#059669',
                             backgroundColor: 'rgba(5, 150, 105, 0.08)',
                             fill: true,
@@ -566,7 +673,7 @@ export function initPriceAdvisorEngine() {
                         },
                         {
                             label: 'Proyeksi Prediksi AI',
-                            data: dataObj.prediction,
+                            data: mlForecast.prediction,
                             borderColor: '#d97706',
                             borderDash: [6, 5],
                             backgroundColor: 'rgba(217, 119, 6, 0.08)',

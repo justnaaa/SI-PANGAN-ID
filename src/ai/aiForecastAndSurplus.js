@@ -81,11 +81,49 @@ export function initAiForecastAndSurplusEngine() {
                 }
             ];
 
+            // Dynamic Matching by-system dari stok produsen aktif di lapak (fallback ke preset jika stok kosong)
+            function buildDynamicAidPackage(member, idx) {
+                const fallback = packagesPresets[idx % packagesPresets.length];
+                const activeListings = (window.appState.listings || []).filter(l =>
+                    l && !l.isModerated && Number(l.stockKg || 0) >= 2 && l.producerSid !== member.sid
+                );
+                if (activeListings.length < 2) return fallback;
+
+                const staples = activeListings.filter(l => /beras|tempe|tahu|telur|lele|nila|ayam/i.test(l.commodity || ''))
+                    .sort((a, b) => Number(b.stockKg || 0) - Number(a.stockKg || 0));
+                const greens = activeListings.filter(l => /bayam|kangkung|sawi|bawang|cabai|sayur/i.test(l.commodity || ''))
+                    .sort((a, b) => Number(b.stockKg || 0) - Number(a.stockKg || 0));
+
+                const pick1 = staples[idx % Math.max(1, staples.length)] || activeListings[0];
+                const pick2 = greens[idx % Math.max(1, greens.length)] || activeListings.find(l => l.id !== pick1.id) || activeListings[1];
+                if (!pick1 || !pick2 || pick1.id === pick2.id) return fallback;
+
+                const getProdLabel = (l) => {
+                    const p = (window.appState.members || []).find(mem => mem.sid === l.producerSid);
+                    const pName = p ? getMemberDisplayName(p) : (l.producerName || 'Produsen RT 13');
+                    return `${pName} (${l.producerSid})`;
+                };
+
+                const qty1 = Math.min(Number(pick1.stockKg || 2), /beras/i.test(pick1.commodity) ? 5 : 3);
+                const qty2 = Math.min(Number(pick2.stockKg || 2), 2);
+                const items = [
+                    { name: pick1.commodity, qtyKg: qty1, priceKg: Number(pick1.pricePerKg || 0), source: getProdLabel(pick1) },
+                    { name: pick2.commodity, qtyKg: qty2, priceKg: Number(pick2.pricePerKg || 0), source: getProdLabel(pick2) }
+                ];
+                const totalCost = items.reduce((s, it) => s + (it.qtyKg * it.priceKg), 0);
+                if (totalCost <= 0) return fallback;
+                return {
+                    matchedProduce: items,
+                    scoreBase: Math.min(98.5, 92 + Math.min(6, (Number(pick1.stockKg || 0) + Number(pick2.stockKg || 0)) / 10)),
+                    totalCost
+                };
+            }
+
             // Tampilkan rekomendasi warga teratas (hingga 4 kartu alokasi)
             const displayVulnerable = vulnerable.slice(0, 4);
 
             container.innerHTML = displayVulnerable.map((m, idx) => {
-                const pkg = packagesPresets[idx % packagesPresets.length];
+                const pkg = buildDynamicAidPackage(m, idx);
                 const matchPct = Math.min(99, Math.round((m.aiScore * 0.6) + (pkg.scoreBase * 0.4)));
                 const isFulfilled = m.aidReceivedThisMonth === true;
 
