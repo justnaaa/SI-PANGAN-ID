@@ -1327,3 +1327,102 @@ export function verifyMemberPin(member, pinInput) {
     // Login HANYA via PIN tersimpan (4-6 digit). NIK tidak boleh dipakai sebagai PIN.
     return pin === stored;
 }
+
+// =========================================================================
+// 12. PREDIKSI HARGA (OLS + HOLT SMOOTHING) & VALIDASI WALK-FORWARD MAPE
+// =========================================================================
+
+/**
+ * Menghitung proyeksi deret waktu ke depan (horizon langkah) menggunakan kombinasi
+ * Ordinary Least Squares (OLS) dan Holt's Linear Exponential Smoothing.
+ * @param {number[]} series - Deret harga historis kronologis (minimal 3 titik)
+ * @param {number} horizon - Jumlah langkah ke depan (bawaan: 3 hari)
+ */
+export function forecastSeriesOlsHolt(series = [], horizon = 3) {
+    const clean = (Array.isArray(series) ? series : []).map(Number).filter(v => Number.isFinite(v) && v > 0);
+    const n = clean.length;
+    if (n === 0) return { forecasts: [], slopePerDay: 0 };
+    if (n === 1) return { forecasts: Array(horizon).fill(Math.round(clean[0])), slopePerDay: 0 };
+
+    let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
+    for (let i = 0; i < n; i++) {
+        sumX += i;
+        sumY += clean[i];
+        sumXY += i * clean[i];
+        sumXX += i * i;
+    }
+    const denom = (n * sumXX) - (sumX * sumX);
+    const slope = denom !== 0 ? ((n * sumXY) - (sumX * sumY)) / denom : 0;
+    const intercept = (sumY - slope * sumX) / n;
+
+    let level = clean[0];
+    let trend = clean[1] - clean[0];
+    const alpha = 0.45, beta = 0.25;
+    for (let i = 1; i < n; i++) {
+        const prevLevel = level;
+        level = alpha * clean[i] + (1 - alpha) * (level + trend);
+        trend = beta * (level - prevLevel) + (1 - beta) * trend;
+    }
+
+    const forecasts = [];
+    for (let h = 1; h <= horizon; h++) {
+        const olsVal = intercept + slope * (n - 1 + h);
+        const holtVal = level + trend * h;
+        const blended = Math.max(500, Math.round(((olsVal * 0.4) + (holtVal * 0.6)) / 100) * 100);
+        forecasts.push(blended);
+    }
+    return { forecasts, slopePerDay: Math.round(slope) };
+}
+
+/**
+ * Validasi Walk-Forward (out-of-sample): melatih model hanya sampai hari t,
+ * memprediksi hari t + horizon, lalu membandingkan MAPE & MAE terhadap Naive Baseline.
+ * @param {number[]} series - Deret harga harian kronologis (disarankan >= 60 titik)
+ * @param {number} horizon - Jarak prediksi ke depan (bawaan: 3 hari)
+ * @param {number} minTrain - Ukuran jendela latih minimal sebelum mulai menguji (bawaan: 14 hari)
+ */
+export function evaluateWalkForwardMape(series = [], horizon = 3, minTrain = 14) {
+    const clean = (Array.isArray(series) ? series : []).map(Number).filter(v => Number.isFinite(v) && v > 0);
+    if (clean.length < minTrain + horizon) {
+        return {
+            ok: false,
+            reason: `Data minimal ${minTrain + horizon} hari diperlukan (tersedia ${clean.length} hari).`,
+            samples: 0
+        };
+    }
+
+    let sumApeModel = 0, sumAeModel = 0;
+    let sumApeNaive = 0, sumAeNaive = 0;
+    let samples = 0;
+
+    for (let t = minTrain; t <= clean.length - horizon; t++) {
+        const trainSlice = clean.slice(0, t);
+        const actual = clean[t - 1 + horizon];
+        const { forecasts } = forecastSeriesOlsHolt(trainSlice, horizon);
+        const predModel = forecasts[horizon - 1];
+        const predNaive = trainSlice[trainSlice.length - 1];
+
+        sumApeModel += Math.abs(actual - predModel) / actual;
+        sumAeModel += Math.abs(actual - predModel);
+        sumApeNaive += Math.abs(actual - predNaive) / actual;
+        sumAeNaive += Math.abs(actual - predNaive);
+        samples += 1;
+    }
+
+    const mapeModelPct = Number(((sumApeModel / samples) * 100).toFixed(2));
+    const maeModel = Math.round(sumAeModel / samples);
+    const mapeNaivePct = Number(((sumApeNaive / samples) * 100).toFixed(2));
+    const maeNaive = Math.round(sumAeNaive / samples);
+
+    return {
+        ok: true,
+        samples,
+        horizonDays: horizon,
+        mapeModelPct,
+        maeModel,
+        mapeNaivePct,
+        maeNaive,
+        beatsNaive: mapeModelPct < mapeNaivePct
+    };
+}
+

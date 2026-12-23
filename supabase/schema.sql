@@ -148,4 +148,26 @@ DROP POLICY IF EXISTS "app_full_access_push_subscriptions" ON public.push_subscr
 CREATE POLICY "app_full_access_push_subscriptions" ON public.push_subscriptions
     FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
+-- 5. Cache Harga Pasar Harian (Data Asli Bapanas/PIHPS untuk Kota Metro / Lampung)
+CREATE TABLE IF NOT EXISTS public.harga_pasar_harian (
+    id             bigserial PRIMARY KEY,
+    commodity_key  text NOT NULL,
+    price_date     date NOT NULL,
+    market_price   numeric NOT NULL,
+    pengepul_price numeric DEFAULT 0,
+    region         text DEFAULT 'Kota Metro, Lampung',
+    source         text DEFAULT 'Panel Harga Bapanas / PIHPS',
+    updated_at     timestamptz DEFAULT now(),
+    UNIQUE (commodity_key, price_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_harga_pasar_harian_lookup
+    ON public.harga_pasar_harian (commodity_key, price_date DESC);
+
+ALTER TABLE public.harga_pasar_harian ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "app_full_access_harga_pasar_harian" ON public.harga_pasar_harian;
+CREATE POLICY "app_full_access_harga_pasar_harian" ON public.harga_pasar_harian
+    FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
 -- Storage bucket & RPC: TIDAK dipakai kode (tidak ada supabase.storage).

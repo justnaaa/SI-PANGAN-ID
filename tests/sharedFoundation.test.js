@@ -23,6 +23,8 @@ import {
     kurangiStok,
     kembalikanStok,
     getInventorySummary,
+    forecastSeriesOlsHolt,
+    evaluateWalkForwardMape,
     getBalanceStatus,
     bulananKeHarian,
     harianKeMingguan,
@@ -388,4 +390,24 @@ test('3.2 & 5.1 Legacy Pak Joko needs loader (46 Kg) and idempotent auditAndFlag
     assert.equal(recap2.before.totalKg, 191);
     assert.equal(recap2.after.count, 51);
     assert.equal(recap2.after.totalKg, 190);
+});
+
+test('Walk-Forward MAPE & OLS+Holt forecasting on 60-day series beats naive baseline on trending market', () => {
+    const series60 = [];
+    for (let i = 0; i < 60; i++) {
+        // Tren naik realistis dengan fluktuasi kecil harian
+        series60.push(14000 + i * 80 + ((i % 3) - 1) * 100);
+    }
+    const fc = forecastSeriesOlsHolt(series60, 3);
+    assert.equal(fc.forecasts.length, 3);
+    assert.ok(fc.forecasts[2] > series60[series60.length - 1]);
+
+    const wf = evaluateWalkForwardMape(series60, 3, 14);
+    assert.equal(wf.ok, true);
+    assert.equal(wf.samples, 60 - 14 - 3 + 1);
+    assert.equal(wf.beatsNaive, true);
+    assert.ok(wf.mapeModelPct < wf.mapeNaivePct);
+
+    const shortWf = evaluateWalkForwardMape([15000, 15100, 15200], 3, 14);
+    assert.equal(shortWf.ok, false);
 });

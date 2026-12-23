@@ -4,6 +4,8 @@
  *              serta Grafik Proyeksi Tren Harga 3 Hari ke Depan.
  */
 
+import { forecastSeriesOlsHolt, evaluateWalkForwardMape } from '../domain/sharedFoundation.js';
+
 export function initPriceAdvisorEngine() {
         window.LAMPUNG_MARKET_INTELLIGENCE = {
             "Sayur Kangkung (KWT Pekarangan)": {
@@ -1251,7 +1253,76 @@ export function initPriceAdvisorEngine() {
             closeModal('modalNewListing');
             renderMarketListings();
             showToast("Produk Panen Diterbitkan!", `${name} (${qty} ${unit}) siap dibeli warga RT 13 dengan harga adil ${formatRupiah(price)} / ${unit}.`, "success");
+            if (typeof window !== 'undefined' && window.supabaseClient) {
+                setTimeout(() => { window.syncLiveMarketPricesFromSupabase(); }, 1500);
+            }
         }
+
+        // Tarik cache harga pasar asli dari Supabase (public.harga_pasar_harian) secara by-system
+        window.syncLiveMarketPricesFromSupabase = async function syncLiveMarketPricesFromSupabase() {
+            if (!window.supabaseClient) return { ok: false, count: 0 };
+            try {
+                const { data, error } = await window.supabaseClient
+                    .from('harga_pasar_harian')
+                    .select('commodity_key, price_date, market_price, pengepul_price, source')
+                    .order('price_date', { ascending: true })
+                    .limit(600);
+                if (error || !Array.isArray(data) || data.length === 0) return { ok: false, count: 0 };
+
+                const grouped = new Map();
+                data.forEach(row => {
+                    if (!row || !row.commodity_key || !(Number(row.market_price) > 0)) return;
+                    if (!grouped.has(row.commodity_key)) grouped.set(row.commodity_key, []);
+                    grouped.get(row.commodity_key).push(row);
+                });
+
+                let updated = 0;
+                grouped.forEach((rows, key) => {
+                    const series = rows.map(r => Math.round(Number(r.market_price)));
+                    const latest = rows[rows.length - 1];
+                    if (FLUCTUATION_DATA[key] && series.length >= 3) {
+                        FLUCTUATION_DATA[key].historical = series.slice(-8);
+                        FLUCTUATION_DATA[key].fullSeries = series;
+                        FLUCTUATION_DATA[key].marketPrice = Math.round(Number(latest.market_price));
+                        if (Number(latest.pengepul_price) > 0) {
+                            FLUCTUATION_DATA[key].pengepulPrice = Math.round(Number(latest.pengepul_price));
+                        }
+                        if (series.length >= 17) {
+                            FLUCTUATION_DATA[key].walkForwardEval = evaluateWalkForwardMape(series, 3, 14);
+                        }
+                        updated += 1;
+                    }
+                    if (window.LAMPUNG_MARKET_INTELLIGENCE[key]) {
+                        window.LAMPUNG_MARKET_INTELLIGENCE[key].marketLampungPrice = Math.round(Number(latest.market_price));
+                        if (latest.source) window.LAMPUNG_MARKET_INTELLIGENCE[key].dataSource = latest.source;
+                    }
+                });
+
+                if (updated > 0 && document.getElementById('chartMarketFluctuation')) {
+                    window.renderFluctuationChart(currentFluctuationCommodity);
+                }
+                return { ok: true, count: updated };
+            } catch (_e) {
+                return { ok: false, count: 0 };
+            }
+        };
+
+        window.triggerLiveMarketPriceSync = async function triggerLiveMarketPriceSync(customRows = null) {
+            if (!window.supabaseClient) return { ok: false, error: 'Supabase belum terhubung' };
+            try {
+                const { data, error } = await window.supabaseClient.functions.invoke('sync-market-prices', {
+                    body: Array.isArray(customRows) ? { rows: customRows } : {}
+                });
+                if (error) return { ok: false, error: error.message };
+                await window.syncLiveMarketPricesFromSupabase();
+                return data || { ok: true };
+            } catch (e) {
+                return { ok: false, error: e?.message || 'Gagal sinkronisasi harga' };
+            }
+        };
+
+        window.forecastSeriesOlsHolt = forecastSeriesOlsHolt;
+        window.evaluateWalkForwardMape = evaluateWalkForwardMape;
 
         window.handleAddListing = handleCreateListing;
 
