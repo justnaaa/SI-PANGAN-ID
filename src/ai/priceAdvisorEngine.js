@@ -1293,8 +1293,22 @@ export function initPriceAdvisorEngine() {
                         updated += 1;
                     }
                     if (window.LAMPUNG_MARKET_INTELLIGENCE[key]) {
-                        window.LAMPUNG_MARKET_INTELLIGENCE[key].marketLampungPrice = Math.round(Number(latest.market_price));
-                        if (latest.source) window.LAMPUNG_MARKET_INTELLIGENCE[key].dataSource = latest.source;
+                        const intel = window.LAMPUNG_MARKET_INTELLIGENCE[key];
+                        const prevMarket = Number(intel.marketLampungPrice) || 0;
+                        const newMarket = Math.round(Number(latest.market_price));
+                        intel.marketLampungPrice = newMarket;
+                        if (Number(latest.pengepul_price) > 0) {
+                            intel.pengepulPrice = Math.round(Number(latest.pengepul_price));
+                            intel.tengkulakPrice = intel.pengepulPrice;
+                        }
+                        // Kalibrasi proporsional rentang Harga Adil jika harga pasar asli berubah dari patokan awal
+                        if (prevMarket > 0 && newMarket > 0 && newMarket !== prevMarket) {
+                            const ratio = newMarket / prevMarket;
+                            intel.safeMin = Math.max(500, Math.round((intel.safeMin * ratio) / 100) * 100);
+                            intel.safeMax = Math.max(intel.safeMin + 500, Math.round((intel.safeMax * ratio) / 100) * 100);
+                            intel.recommendedPrice = Math.max(intel.safeMin, Math.min(intel.safeMax, Math.round((intel.recommendedPrice * ratio) / 100) * 100));
+                        }
+                        if (latest.source) intel.dataSource = latest.source;
                     }
                 });
 
