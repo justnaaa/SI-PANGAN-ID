@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isValidPin, verifyMemberPin, sanitizePinDigits, can } from '../src/domain/sharedFoundation.js';
+import { isValidPin, verifyMemberPin, sanitizePinDigits, can, kurangiStok, kembalikanStok } from '../src/domain/sharedFoundation.js';
 import {
     buildStatePayload,
     applyCloudStateExtras,
     mergeConcurrentCloudState,
+    pruneOldCancelledTransactions,
     toTransaksiRows,
     toWargaRow
 } from '../src/services/cloudMapping.js';
@@ -325,4 +326,33 @@ test('Web Push VAPID key decoding & sendPushNotificationToSid payload dispatch',
         globalThis.fetch = origFetch;
         delete globalThis.SIPANGAN_OFFLINE_MODE;
     }
+});
+
+test('Pembelian desimal (0,5 Kg & 3,5 Kg), pembatalan oleh Produsen, & pembersihan pesanan dibatalkan > 7 hari', () => {
+    // 1. Pembelian desimal 0.5 Kg & 3.5 Kg akurat tanpa error floating point
+    const listing = { id: 'L1', availableStockKg: 20, localAbsorbedKg: 0 };
+    assert.equal(kurangiStok(listing, 0.5).after, 19.5);
+    assert.equal(kurangiStok(listing, 3.5).after, 16);
+    assert.equal(listing.localAbsorbedKg, 4);
+    const tx = { id: 'TX-1', producerSid: 'SID-RT13-006', consumerSid: 'SID-RT13-011', orderStatus: 'MENUNGGU_KONFIRMASI', stockDeducted: true, stockRestored: false };
+    assert.equal(kembalikanStok(listing, 3.5, tx).after, 19.5);
+
+    // 2. Hak akses pembatalan oleh Produsen pemilik kebun hanya saat MENUNGGU_KONFIRMASI
+    const prodState = { activeRole: 'PRODUSEN', activeUserSid: 'SID-RT13-006', activePeriod: '2026-10', closedPeriods: [] };
+    const otherProdState = { activeRole: 'PRODUSEN', activeUserSid: 'SID-RT13-001', activePeriod: '2026-10', closedPeriods: [] };
+    assert.equal(can(prodState, 'CANCEL_ORDER', tx, prodState), true);
+    assert.equal(can(otherProdState, 'CANCEL_ORDER', tx, otherProdState), false);
+    assert.equal(can(prodState, 'CANCEL_ORDER', { ...tx, orderStatus: 'SIAP_DIAMBIL' }, prodState), false);
+
+    // 3. Pembersihan pesanan DIBATALKAN > 7 hari tanpa menghapus pesanan aktif/seed
+    const now = Date.now();
+    const eightDaysAgo = now - (8 * 24 * 60 * 60 * 1000);
+    const twoDaysAgo = now - (2 * 24 * 60 * 60 * 1000);
+    const pruned = pruneOldCancelledTransactions([
+        { id: 'TX-OLD-CANCEL', orderStatus: 'DIBATALKAN', cancelledAtMs: eightDaysAgo },
+        { id: 'TX-NEW-CANCEL', orderStatus: 'DIBATALKAN', cancelledAtMs: twoDaysAgo },
+        { id: 'TX-OLD-DONE', orderStatus: 'SELESAI_LUNAS', createdAtMs: eightDaysAgo },
+        { id: 'TX-SEED-001', orderStatus: 'SELESAI_LUNAS' }
+    ], now);
+    assert.deepEqual(pruned.map(x => x.id), ['TX-NEW-CANCEL', 'TX-OLD-DONE', 'TX-SEED-001']);
 });

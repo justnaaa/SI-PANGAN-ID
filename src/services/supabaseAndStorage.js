@@ -2341,10 +2341,25 @@ export function initSupabaseAndStorageService() {
         window.openCancelOrderDialog = function(txId) {
             const t = (window.appState.transactions || []).find(x => x.id === txId);
             if (!t) return;
+            const role = window.appState?.activeRole || 'KONSUMEN';
+            const isProducer = role === 'PRODUSEN';
             const el = document.getElementById('cancelOrderTargetTxId');
             const sm = document.getElementById('cancelOrderSummaryText');
+            const titleEl = document.getElementById('cancelOrderModalTitle');
+            const reasonGroup = document.getElementById('cancelOrderReasonGroup');
+            const reasonInput = document.getElementById('cancelOrderReasonInput');
+            const reasonErr = document.getElementById('cancelOrderReasonError');
+
             if (el) el.value = txId;
             if (sm) sm.textContent = `${t.id} • ${t.commodity} (${t.quantityKg} Kg)`;
+            if (titleEl) {
+                titleEl.textContent = isProducer
+                    ? 'Batalkan Pesanan Pembeli (Stok Kebun Habis)?'
+                    : 'Apakah Anda yakin ingin membatalkan pesanan ini?';
+            }
+            if (reasonGroup) reasonGroup.classList.toggle('hidden', !isProducer);
+            if (reasonInput) reasonInput.value = '';
+            if (reasonErr) reasonErr.classList.add('hidden');
             openModal('modalConfirmCancelOrder');
         };
 
@@ -2352,13 +2367,24 @@ export function initSupabaseAndStorageService() {
             const D = window.SiPanganDomain;
             const txId = document.getElementById('cancelOrderTargetTxId')?.value;
             const t = (window.appState.transactions || []).find(x => x.id === txId);
+            const role = D ? D.resolveEffectiveRole(window.appState) : (window.appState?.activeRole || 'KONSUMEN');
+            const isProducer = role === 'PRODUSEN';
+            const reasonVal = String(document.getElementById('cancelOrderReasonInput')?.value || '').trim();
+            const reasonErr = document.getElementById('cancelOrderReasonError');
+
+            if (isProducer && reasonVal.length < 5) {
+                if (reasonErr) reasonErr.classList.remove('hidden');
+                showToast('Alasan Wajib Diisi', 'Produsen wajib mengisi alasan pembatalan minimal 5 karakter.', 'warning');
+                return;
+            }
+
             closeModal('modalConfirmCancelOrder');
             if (!t) return;
-            // Guard race condition: status harus masih Menunggu Konfirmasi, periode terbuka, milik pembeli
+            // Guard race condition: status harus masih Menunggu Konfirmasi, periode terbuka, milik pembeli/produsen sah
             if (!D || !D.can(window.appState, 'CANCEL_ORDER', t, window.appState)) {
                 showToast('Tidak Dapat Dibatalkan', D && D.isOrderPeriodClosed(t, window.appState)
                     ? 'Periode sudah ditutup.'
-                    : 'Pesanan sudah diproses produsen atau bukan milik Anda.', 'error');
+                    : 'Pesanan sudah diproses atau Anda tidak berhak membatalkannya.', 'error');
                 renderAll();
                 return;
             }
@@ -2367,6 +2393,9 @@ export function initSupabaseAndStorageService() {
             if (listing) D.kembalikanStok(listing, Number(t.quantityKg) || 0, t);
             t.orderStatus = 'DIBATALKAN';
             t.cancelledAt = D.getJakartaTimestampLabel();
+            t.cancelledAtMs = Date.now();
+            t.cancelledByRole = role;
+            if (reasonVal) t.cancelReason = reasonVal;
             const prod = (window.appState.members || []).find(m => m.sid === t.producerSid);
             if (prod) {
                 const amtCancel = D.calcTransactionAmounts(t);
@@ -2378,7 +2407,18 @@ export function initSupabaseAndStorageService() {
             if (typeof window.syncAllDataToSupabaseNow === 'function') window.syncAllDataToSupabaseNow(false);
             renderAll();
             if (typeof window.renderPersonalConsumerOrders === 'function') window.renderPersonalConsumerOrders();
-            showToast('Pesanan Dibatalkan', `Pesanan ${t.id} dibatalkan dan stok dikembalikan.`, 'success');
+            if (isProducer && t.consumerSid && typeof window.sendPushNotificationToSid === 'function') {
+                window.sendPushNotificationToSid({
+                    targetSid: t.consumerSid,
+                    title: 'Pesanan Dibatalkan Produsen (SI-PANGAN ID)',
+                    body: `${t.commodity} (${t.quantityKg} Kg) dibatalkan: ${reasonVal}`,
+                    url: '/#tab-orders',
+                    tag: `cancel-${t.id}`
+                });
+            }
+            showToast('Pesanan Dibatalkan', isProducer
+                ? `Pesanan ${t.id} dibatalkan dengan alasan tercatat dan pembeli diberi notifikasi.`
+                : `Pesanan ${t.id} dibatalkan dan stok dikembalikan.`, 'success');
         };
 
         window.renderPersonalConsumerOrders = function renderPersonalConsumerOrders() {
@@ -2402,19 +2442,48 @@ export function initSupabaseAndStorageService() {
             const shortcutCountEl = document.getElementById('consumerMarketOrdersCount');
             if (shortcutCountEl) shortcutCountEl.textContent = summary ? summary.activeCount : validCount;
 
-            // Kelompokkan pesanan berdasarkan status ternormalisasi (pesanan DIBATALKAN tidak masuk tab aktif/selesai)
+            // Kelompokkan pesanan berdasarkan status ternormalisasi (pesanan DIBATALKAN dipisah ke tab khusus agar daftar utama tetap rapi)
+            const validOrders = summary ? summary.validOrders : myOrders.filter(t => t.orderStatus !== 'DIBATALKAN');
+            const cancelledOrders = myOrders.filter(t => (D ? D.getNormalizedOrderStatus(t) : t.orderStatus) === 'DIBATALKAN');
             const readyOrders = myOrders.filter(t => (D ? D.getNormalizedOrderStatus(t) : t.orderStatus) === 'SIAP_DIAMBIL');
             const pendingOrders = myOrders.filter(t => (D ? D.getNormalizedOrderStatus(t) : t.orderStatus) === 'MENUNGGU_KONFIRMASI');
             const completedOrders = myOrders.filter(t => (D ? D.getNormalizedOrderStatus(t) : (t.orderStatus || 'SELESAI_LUNAS')) === 'SELESAI_LUNAS');
+
+            // Rekap Belanja Mingguan (7 hari terakhir / pesanan aktif berjalan)
+            const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+            const nowMs = Date.now();
+            const weeklyOrders = validOrders.filter(t => !t.createdAtMs || (nowMs - Number(t.createdAtMs)) <= sevenDaysMs);
+            const weeklyKg = Math.round(weeklyOrders.reduce((s, t) => s + (Number(t.quantityKg) || 0), 0) * 100) / 100;
+            const weeklyTotalRp = weeklyOrders.reduce((s, t) => s + (D ? D.calcTransactionAmounts(t).total : (Number(t.totalPaid || t.subtotal) || 0)), 0);
+
+            let weeklyBannerEl = document.getElementById('consumerWeeklyRecapBox');
+            if (!weeklyBannerEl && filterBar && filterBar.parentNode) {
+                weeklyBannerEl = document.createElement('div');
+                weeklyBannerEl.id = 'consumerWeeklyRecapBox';
+                filterBar.parentNode.insertBefore(weeklyBannerEl, filterBar);
+            }
+            if (weeklyBannerEl) {
+                weeklyBannerEl.className = 'p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs';
+                weeklyBannerEl.innerHTML = `
+                    <span class="font-bold text-emerald-950 flex items-center gap-1.5">
+                        <i class="fa-solid fa-calendar-week text-emerald-600"></i>
+                        Rekap Belanja Minggu Ini:
+                    </span>
+                    <span class="font-mono font-bold text-emerald-900">
+                        ${weeklyOrders.length} Pesanan • ${weeklyKg} Kg • ${formatRupiah(weeklyTotalRp)}
+                    </span>
+                `;
+            }
 
             // Render Sub-Tab Filter Bar Status Pesanan Konsumen
             if (filterBar) {
                 const current = window.currentConsumerOrdersFilter || 'ALL';
                 const tabs = [
-                    { id: 'ALL', label: 'Semua Pesanan', count: myOrders.length, icon: 'fa-list-check' },
+                    { id: 'ALL', label: 'Semua Pesanan', count: validOrders.length, icon: 'fa-list-check' },
                     { id: 'SIAP_DIAMBIL', label: 'Siap Diambil / Diantar', count: readyOrders.length, icon: 'fa-box-open', highlight: readyOrders.length > 0 },
                     { id: 'MENUNGGU_KONFIRMASI', label: 'Sedang Disiapkan', count: pendingOrders.length, icon: 'fa-hourglass-start' },
-                    { id: 'SELESAI_LUNAS', label: 'Selesai Lunas', count: completedOrders.length, icon: 'fa-circle-check' }
+                    { id: 'SELESAI_LUNAS', label: 'Selesai Lunas', count: completedOrders.length, icon: 'fa-circle-check' },
+                    ...(cancelledOrders.length > 0 ? [{ id: 'DIBATALKAN', label: 'Dibatalkan', count: cancelledOrders.length, icon: 'fa-ban' }] : [])
                 ];
 
                 filterBar.innerHTML = tabs.map(tab => {
@@ -2482,13 +2551,15 @@ export function initSupabaseAndStorageService() {
 
             // Tentukan pesanan yang akan ditampilkan sesuai filter aktif
             const currentFilter = window.currentConsumerOrdersFilter || 'ALL';
-            let displayedOrders = myOrders;
+            let displayedOrders = validOrders;
             if (currentFilter === 'SIAP_DIAMBIL') {
                 displayedOrders = readyOrders;
             } else if (currentFilter === 'MENUNGGU_KONFIRMASI') {
                 displayedOrders = pendingOrders;
             } else if (currentFilter === 'SELESAI_LUNAS') {
                 displayedOrders = completedOrders;
+            } else if (currentFilter === 'DIBATALKAN') {
+                displayedOrders = cancelledOrders;
             }
 
             if (myOrders.length === 0) {
@@ -2618,7 +2689,11 @@ export function initSupabaseAndStorageService() {
                         ${(() => {
                             const D = window.SiPanganDomain;
                             if (D && D.getNormalizedOrderStatus(t) === 'DIBATALKAN') {
-                                return '<div class="w-full py-2 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold text-center">✖ Pesanan Dibatalkan</div>';
+                                const byProd = t.cancelledByRole === 'PRODUSEN';
+                                return `<div class="w-full p-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs text-center space-y-0.5">
+                                    <div class="font-bold">✖ Pesanan Dibatalkan ${byProd ? 'oleh Produsen' : ''}</div>
+                                    ${t.cancelReason ? `<div class="text-[11px] text-rose-700">Alasan: ${t.cancelReason}</div>` : ''}
+                                </div>`;
                             }
                             if (D && D.getNormalizedOrderStatus(t) === 'MENUNGGU_KONFIRMASI') {
                                 if (D.isOrderPeriodClosed(t, window.appState)) {

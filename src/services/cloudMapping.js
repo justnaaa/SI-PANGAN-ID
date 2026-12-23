@@ -79,11 +79,28 @@ export function toTransaksiRows(transactions = []) {
     return rows;
 }
 
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Hapus otomatis pesanan DIBATALKAN yang usianya > 7 hari (berdasarkan createdAtMs/cancelledAtMs)
+ * agar penyimpanan database tidak menumpuk tanpa menyentuh transaksi sah maupun seed awal.
+ */
+export function pruneOldCancelledTransactions(transactions = [], nowMs = Date.now()) {
+    if (!Array.isArray(transactions)) return [];
+    return transactions.filter(t => {
+        if (!t) return false;
+        if (t.orderStatus !== 'DIBATALKAN') return true;
+        const ts = Number(t.cancelledAtMs || t.createdAtMs || 0);
+        if (!ts) return true;
+        return (nowMs - ts) < SEVEN_DAYS_MS;
+    });
+}
+
 export function buildStatePayload(appState = {}) {
     return {
         members: appState.members,
         listings: appState.listings,
-        transactions: appState.transactions,
+        transactions: pruneOldCancelledTransactions(appState.transactions),
         demands: appState.demands,
         pendingNewKks: appState.pendingNewKks,
         pendingKkUpdates: appState.pendingKkUpdates,

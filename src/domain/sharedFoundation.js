@@ -480,10 +480,12 @@ export function can(roleOrState, action, resource = null, explicitState = null) 
             return false;
         }
         case 'CANCEL_ORDER': {
-            if (role !== 'KONSUMEN' || !resource || !activeSid) return false;
-            if (resource.consumerSid !== activeSid) return false;
+            if (!resource || !activeSid) return false;
             if (isOrderPeriodClosed(resource, state)) return false;
-            return getNormalizedOrderStatus(resource) === 'MENUNGGU_KONFIRMASI';
+            if (getNormalizedOrderStatus(resource) !== 'MENUNGGU_KONFIRMASI') return false;
+            if (role === 'KONSUMEN') return resource.consumerSid === activeSid;
+            if (role === 'PRODUSEN') return resource.producerSid === activeSid;
+            return false;
         }
         case 'VOTE_DEMAND': {
             if (role !== 'KONSUMEN' || !activeSid || activeSid === 'ADMIN-RT13') return false;
@@ -840,59 +842,61 @@ export function getFinancialReconciliation(appState = {}) {
 // 6. OPERASI STOK TUNGGAL & INVENTORI KOMUNITAS (TASK 2.4, 2.12, 3.1)
 // =========================================================================
 
+const roundKg = (v) => Math.round((Number(v) || 0) * 100) / 100;
+
 export function kurangiStok(listing, qtyKg, options = {}) {
     if (!listing) return { ok: false, reason: 'LISTING_NOT_FOUND' };
-    const qty = Math.max(0, Number(qtyKg) || 0);
+    const qty = Math.max(0, roundKg(qtyKg));
     if (qty <= 0) return { ok: false, reason: 'INVALID_QTY' };
 
     const useUnabsorbed = Boolean(options.fromUnabsorbedSurplus && (Number(listing.unabsorbedSurplusKg) || 0) > 0);
     if (useUnabsorbed) {
-        const prevSurplus = Math.max(0, Number(listing.unabsorbedSurplusKg) || 0);
+        const prevSurplus = Math.max(0, roundKg(listing.unabsorbedSurplusKg));
         if (qty > prevSurplus) {
             return { ok: false, reason: 'INSUFFICIENT_SURPLUS_STOCK', available: prevSurplus };
         }
-        const nextSurplus = prevSurplus - qty;
+        const nextSurplus = roundKg(prevSurplus - qty);
         listing.unabsorbedSurplusKg = nextSurplus;
         if (options.trackB2bDispatched) {
-            listing.b2bDispatchedKg = (Number(listing.b2bDispatchedKg) || 0) + qty;
+            listing.b2bDispatchedKg = roundKg((Number(listing.b2bDispatchedKg) || 0) + qty);
         } else {
-            listing.localAbsorbedKg = (Number(listing.localAbsorbedKg) || 0) + qty;
+            listing.localAbsorbedKg = roundKg((Number(listing.localAbsorbedKg) || 0) + qty);
         }
         return { ok: true, before: prevSurplus, after: nextSurplus, deducted: qty, pool: 'unabsorbedSurplusKg' };
     }
 
-    const prevAvail = Math.max(0, Number(listing.availableStockKg) || 0);
+    const prevAvail = Math.max(0, roundKg(listing.availableStockKg));
     if (qty > prevAvail) {
         return { ok: false, reason: 'INSUFFICIENT_STOCK', available: prevAvail };
     }
-    const nextAvail = prevAvail - qty;
+    const nextAvail = roundKg(prevAvail - qty);
     listing.availableStockKg = nextAvail;
     if (options.trackB2bDispatched) {
-        listing.b2bDispatchedKg = (Number(listing.b2bDispatchedKg) || 0) + qty;
+        listing.b2bDispatchedKg = roundKg((Number(listing.b2bDispatchedKg) || 0) + qty);
     } else {
-        listing.localAbsorbedKg = (Number(listing.localAbsorbedKg) || 0) + qty;
+        listing.localAbsorbedKg = roundKg((Number(listing.localAbsorbedKg) || 0) + qty);
     }
     return { ok: true, before: prevAvail, after: nextAvail, deducted: qty, pool: 'availableStockKg' };
 }
 
 export function kembalikanStok(listing, qtyKg, tx = null) {
     if (!listing) return { ok: false, reason: 'LISTING_NOT_FOUND' };
-    const qty = Math.max(0, Number(qtyKg) || 0);
+    const qty = Math.max(0, roundKg(qtyKg));
     if (qty <= 0) return { ok: false, reason: 'INVALID_QTY' };
 
     if (tx) {
         if (!tx.stockDeducted) {
-            return { ok: true, restored: 0, skippedBecauseNeverDeducted: true, after: Number(listing.availableStockKg) || 0 };
+            return { ok: true, restored: 0, skippedBecauseNeverDeducted: true, after: roundKg(listing.availableStockKg) };
         }
         if (tx.stockRestored) {
             return { ok: false, reason: 'ALREADY_RESTORED' };
         }
     }
 
-    const prevAvail = Math.max(0, Number(listing.availableStockKg) || 0);
-    const nextAvail = prevAvail + qty;
+    const prevAvail = Math.max(0, roundKg(listing.availableStockKg));
+    const nextAvail = roundKg(prevAvail + qty);
     listing.availableStockKg = nextAvail;
-    listing.localAbsorbedKg = Math.max(0, (Number(listing.localAbsorbedKg) || 0) - qty);
+    listing.localAbsorbedKg = Math.max(0, roundKg((Number(listing.localAbsorbedKg) || 0) - qty));
 
     if (tx) {
         tx.stockRestored = true;

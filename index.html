@@ -3141,11 +3141,14 @@
                             ⚡ Alur Cepat 3-Klik
                         </span>
                     </div>
-                    <input type="number" id="buyQtyKg" min="1" max="50" value="1" oninput="calculateBuyBreakdown()"
+                    <input type="number" id="buyQtyKg" min="0.5" max="50" step="0.5" value="1" oninput="calculateBuyBreakdown()"
                         required
                         class="w-full px-3 py-2 rounded-lg border border-stone-200 mono-num focus:outline-none focus:border-forest-600 font-bold text-stone-900 text-sm">
-                    <div class="flex items-center gap-1.5 mt-2">
+                    <div class="flex flex-wrap items-center gap-1.5 mt-2">
                         <span class="text-[10px] text-stone-400 font-medium">Pilihan Cepat:</span>
+                        <button type="button" onclick="setQuickBuyQty(0.5)"
+                            class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-forest-800 hover:text-white text-[11px] font-bold border border-stone-200 transition">0,5
+                            Kg</button>
                         <button type="button" onclick="setQuickBuyQty(1)"
                             class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-forest-800 hover:text-white text-[11px] font-bold border border-stone-200 transition">1
                             Kg</button>
@@ -5013,9 +5016,17 @@
                 <i class="fa-solid fa-circle-xmark"></i>
             </div>
             <div class="space-y-1">
-                <h3 class="serif-heading text-base font-bold text-stone-900">Apakah Anda yakin ingin membatalkan pesanan
+                <h3 id="cancelOrderModalTitle" class="serif-heading text-base font-bold text-stone-900">Apakah Anda yakin ingin membatalkan pesanan
                     ini?</h3>
                 <p id="cancelOrderSummaryText" class="text-xs text-stone-600"></p>
+            </div>
+            <div id="cancelOrderReasonGroup" class="hidden text-left space-y-1">
+                <label for="cancelOrderReasonInput" class="block text-xs font-bold text-stone-700">Alasan Pembatalan (Wajib diisi) *</label>
+                <textarea id="cancelOrderReasonInput" rows="2"
+                    oninput="document.getElementById('cancelOrderReasonError')?.classList.add('hidden')"
+                    placeholder="Contoh: Stok panen di kebun baru saja habis terjual..."
+                    class="w-full p-2.5 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:border-rose-500"></textarea>
+                <p id="cancelOrderReasonError" class="hidden text-[11px] font-semibold text-rose-600">Alasan pembatalan wajib diisi minimal 5 karakter.</p>
             </div>
             <input type="hidden" id="cancelOrderTargetTxId">
             <div class="flex items-center gap-2 pt-1">

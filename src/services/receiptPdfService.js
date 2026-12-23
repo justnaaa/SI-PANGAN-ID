@@ -298,11 +298,19 @@ export function initReceiptPdfService() {
                     }
                     if (isPending) {
                         return `
-                                        <button type="button" onclick="updateOrderStatus('${t.id}', 'SIAP_DIAMBIL')"
-                                            class="w-full h-11 rounded-2xl bg-[#D97706] hover:bg-amber-700 active:scale-[0.99] text-white font-extrabold text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition">
-                                            <i class="fa-solid fa-boxes-packing text-sm"></i>
-                                            <span>Selesai Petik &amp; Siap Diambil Pembeli</span>
-                                        </button>
+                                        <div class="flex flex-col sm:flex-row gap-2">
+                                            <button type="button" onclick="updateOrderStatus('${t.id}', 'SIAP_DIAMBIL')"
+                                                class="flex-1 h-11 rounded-2xl bg-[#D97706] hover:bg-amber-700 active:scale-[0.99] text-white font-extrabold text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition px-3">
+                                                <i class="fa-solid fa-boxes-packing text-sm"></i>
+                                                <span>Selesai Petik &amp; Siap Diambil Pembeli</span>
+                                            </button>
+                                            ${D && D.can(window.appState, 'CANCEL_ORDER', t, window.appState) ? `
+                                            <button type="button" onclick="openCancelOrderDialog('${t.id}')"
+                                                class="h-11 px-3.5 rounded-2xl bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition shrink-0">
+                                                <i class="fa-solid fa-ban"></i>
+                                                <span>Batalkan (Stok Habis)</span>
+                                            </button>` : ''}
+                                        </div>
                                     `;
                     }
                     return `

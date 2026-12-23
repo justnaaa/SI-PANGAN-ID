@@ -1891,7 +1891,8 @@ export function initCoreAppController() {
 
             const qtyInput = document.getElementById('buyQtyKg');
             qtyInput.max = listing.availableStockKg;
-            qtyInput.value = Math.min(1, listing.availableStockKg);
+            qtyInput.min = listing.availableStockKg < 1 ? Math.min(0.5, listing.availableStockKg) : 0.5;
+            qtyInput.value = listing.availableStockKg >= 1 ? 1 : Math.round(Math.max(0.5, listing.availableStockKg) * 100) / 100;
 
             calculateBuyBreakdown();
             openModal('modalBuyDirect');
@@ -1910,8 +1911,9 @@ export function initCoreAppController() {
             const listing = window.appState.listings.find(l => l.id === listingId);
             if (!listing) return;
 
-            const qty = Math.max(1, Number(document.getElementById('buyQtyKg')?.value || 1));
-            const subtotal = qty * listing.fairPrice;
+            const rawQty = Number(document.getElementById('buyQtyKg')?.value || 0);
+            const qty = Math.max(0.5, Math.round((Number.isFinite(rawQty) && rawQty > 0 ? rawQty : 1) * 100) / 100);
+            const subtotal = Math.round(qty * listing.fairPrice);
 
             // Delivery option
             const deliveryOpt = document.querySelector('input[name="buyDeliveryOption"]:checked')?.value || 'PICKUP';
@@ -1960,9 +1962,10 @@ export function initCoreAppController() {
                 return;
             }
 
-            const qty = Math.max(1, Number(document.getElementById('buyQtyKg').value) || 0);
-            if (qty <= 0 || qty > listing.availableStockKg) {
-                showToast("Stok Tidak Cukup", `Stok tersisa hanya ${listing.availableStockKg} Kg.`, "error");
+            const rawQty = Number(document.getElementById('buyQtyKg').value);
+            const qty = Number.isFinite(rawQty) ? Math.round(rawQty * 100) / 100 : 0;
+            if (qty < 0.5 || qty > listing.availableStockKg) {
+                showToast("Jumlah Tidak Valid", qty < 0.5 ? "Pembelian minimal 0,5 Kg." : `Stok tersisa hanya ${listing.availableStockKg} Kg.`, "error");
                 return;
             }
 
@@ -1980,9 +1983,10 @@ export function initCoreAppController() {
                 deliveryText = "Kurir Komunitas RT (+Rp 5.000)";
             }
 
+            const subtotalRounded = Math.round(qty * listing.fairPrice);
             const amounts = D
-                ? D.calcTransactionAmounts({ quantityKg: qty, unitPrice: listing.fairPrice, subtotal: qty * listing.fairPrice, deliveryFee, type: 'JUAL_BELI_PASAR' })
-                : { subtotalProduk: qty * listing.fairPrice, biayaAntar: deliveryFee, total: (qty * listing.fairPrice) + deliveryFee, omzetBersihProdusen: qty * listing.fairPrice };
+                ? D.calcTransactionAmounts({ quantityKg: qty, unitPrice: listing.fairPrice, subtotal: subtotalRounded, deliveryFee, type: 'JUAL_BELI_PASAR' })
+                : { subtotalProduk: subtotalRounded, biayaAntar: deliveryFee, total: subtotalRounded + deliveryFee, omzetBersihProdusen: subtotalRounded };
 
             // Reservasi / kurangi stok tepat satu kali saat pesanan dibuat (Task 2.4 & 3.1)
             const stockBefore = Number(listing.availableStockKg) || 0;
@@ -2028,6 +2032,7 @@ export function initCoreAppController() {
                 deliveryFee: amounts.biayaAntar,
                 totalPaid: amounts.total,
                 orderStatus: "MENUNGGU_KONFIRMASI",
+                createdAtMs: Date.now(),
                 stockDeducted: true,
                 stockRestored: false,
                 stockBefore: stockRes.before,

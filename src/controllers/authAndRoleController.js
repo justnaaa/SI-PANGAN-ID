@@ -1290,11 +1290,15 @@ export function initAuthAndRoleController() {
                                                 ITEM PESANAN: <strong>${o.quantityKg} Kg ${o.commodity}</strong> (Total: ${formatRupiah(amtO.total)})
                                             </p>
                                         </div>
-                                        <div class="flex items-center gap-2 shrink-0">
+                                        <div class="flex items-center gap-2 shrink-0 flex-wrap">
                                             <button type="button" onclick="updateOrderStatus('${o.id}', 'SIAP_DIAMBIL')"
                                                 class="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer">
                                                 <i class="fa-solid fa-boxes-packing"></i>
                                                 <span>Siapkan Pesanan</span>
+                                            </button>
+                                            <button type="button" onclick="openCancelOrderDialog('${o.id}')"
+                                                class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-xs transition cursor-pointer">
+                                                Batalkan
                                             </button>
                                             <button type="button" onclick="viewTransactionReceipt('${o.id}')"
                                                 class="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs transition cursor-pointer">
