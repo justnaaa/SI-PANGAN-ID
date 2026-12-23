@@ -1902,7 +1902,18 @@ export function initCoreAppController() {
             const qtyInput = document.getElementById('buyQtyKg');
             if (!qtyInput) return;
             const maxVal = Number(qtyInput.max) || 999;
-            qtyInput.value = Math.min(val, maxVal);
+            qtyInput.value = Math.round(Math.min(val, maxVal) * 100) / 100;
+            calculateBuyBreakdown();
+        }
+
+        window.adjustBuyQty = function adjustBuyQty(delta) {
+            const qtyInput = document.getElementById('buyQtyKg');
+            if (!qtyInput) return;
+            const minVal = Math.max(0.5, Number(qtyInput.min) || 0.5);
+            const maxVal = Math.max(minVal, Number(qtyInput.max) || 999);
+            const cur = Number(qtyInput.value) || minVal;
+            const next = Math.round(Math.min(maxVal, Math.max(minVal, cur + Number(delta || 0))) * 100) / 100;
+            qtyInput.value = next;
             calculateBuyBreakdown();
         }
 
