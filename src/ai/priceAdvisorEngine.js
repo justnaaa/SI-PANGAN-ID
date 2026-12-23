@@ -552,15 +552,17 @@ export function initPriceAdvisorEngine() {
                 trend = beta * (level - prevLevel) + (1 - beta) * trend;
             }
 
-            // R² untuk metrik evaluasi internal
+            // R² dan MAPE untuk metrik evaluasi internal
             const meanY = sumY / n;
-            let ssTot = 0, ssRes = 0;
+            let ssTot = 0, ssRes = 0, apeSum = 0;
             for (let i = 0; i < n; i++) {
                 const yHat = intercept + slope * i;
                 ssTot += Math.pow(hist[i] - meanY, 2);
                 ssRes += Math.pow(hist[i] - yHat, 2);
+                if (hist[i] > 0) apeSum += Math.abs(hist[i] - yHat) / hist[i];
             }
             const rSquared = ssTot > 0 ? Math.max(0, Math.min(1, 1 - (ssRes / ssTot))) : 1;
+            const mapePct = Number(((apeSum / n) * 100).toFixed(2));
 
             const lastActual = hist[n - 1];
             const f1 = Math.max(500, Math.round(((intercept + slope * n) * 0.4 + (level + trend * 1) * 0.6) / 100) * 100);
@@ -592,6 +594,7 @@ export function initPriceAdvisorEngine() {
                 model: 'OLS Linear Regression + Holt Smoothing',
                 slopePerDay: Math.round(slope),
                 rSquared: Number(rSquared.toFixed(3)),
+                mapePct,
                 sampleTransactions: validTxs.length,
                 forecastH1ToH3: [f1, f2, f3]
             };
