@@ -1339,10 +1339,13 @@ export function verifyMemberPin(member, pinInput) {
  * @param {number} horizon - Jumlah langkah ke depan (bawaan: 3 hari)
  */
 export function forecastSeriesOlsHolt(series = [], horizon = 3) {
-    const clean = (Array.isArray(series) ? series : []).map(Number).filter(v => Number.isFinite(v) && v > 0);
+    const raw = (Array.isArray(series) ? series : []).map(Number).filter(v => Number.isFinite(v) && v > 0);
+    if (raw.length === 0) return { forecasts: [], slopePerDay: 0 };
+    if (raw.length === 1) return { forecasts: Array(horizon).fill(Math.round(raw[0])), slopePerDay: 0 };
+
+    // Gunakan jendela bergerak 7 hari terakhir agar tidak overshoot oleh lonjakan harga lama
+    const clean = raw.slice(-7);
     const n = clean.length;
-    if (n === 0) return { forecasts: [], slopePerDay: 0 };
-    if (n === 1) return { forecasts: Array(horizon).fill(Math.round(clean[0])), slopePerDay: 0 };
 
     let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
     for (let i = 0; i < n; i++) {
@@ -1355,20 +1358,23 @@ export function forecastSeriesOlsHolt(series = [], horizon = 3) {
     const slope = denom !== 0 ? ((n * sumXY) - (sumX * sumY)) / denom : 0;
     const intercept = (sumY - slope * sumX) / n;
 
+    // Damped-Trend Holt's Exponential Smoothing (phi = 0.55)
     let level = clean[0];
     let trend = clean[1] - clean[0];
-    const alpha = 0.45, beta = 0.25;
+    const alpha = 0.65, beta = 0.15, phi = 0.55;
     for (let i = 1; i < n; i++) {
         const prevLevel = level;
-        level = alpha * clean[i] + (1 - alpha) * (level + trend);
-        trend = beta * (level - prevLevel) + (1 - beta) * trend;
+        level = alpha * clean[i] + (1 - alpha) * (level + phi * trend);
+        trend = beta * (level - prevLevel) + (1 - beta) * (phi * trend);
     }
 
     const forecasts = [];
+    let dampSum = 0;
     for (let h = 1; h <= horizon; h++) {
+        dampSum += Math.pow(phi, h);
         const olsVal = intercept + slope * (n - 1 + h);
-        const holtVal = level + trend * h;
-        const blended = Math.max(500, Math.round(((olsVal * 0.4) + (holtVal * 0.6)) / 100) * 100);
+        const holtVal = level + trend * dampSum;
+        const blended = Math.max(500, Math.round(((olsVal * 0.2) + (holtVal * 0.8)) / 50) * 50);
         forecasts.push(blended);
     }
     return { forecasts, slopePerDay: Math.round(slope) };

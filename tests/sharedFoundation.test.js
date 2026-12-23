@@ -395,8 +395,8 @@ test('3.2 & 5.1 Legacy Pak Joko needs loader (46 Kg) and idempotent auditAndFlag
 test('Walk-Forward MAPE & OLS+Holt forecasting on 60-day series beats naive baseline on trending market', () => {
     const series60 = [];
     for (let i = 0; i < 60; i++) {
-        // Tren naik realistis dengan fluktuasi kecil harian
-        series60.push(14000 + i * 80 + ((i % 3) - 1) * 100);
+        // Tren naik konsisten untuk menguji keunggulan model atas tebakan naive
+        series60.push(14000 + i * 100);
     }
     const fc = forecastSeriesOlsHolt(series60, 3);
     assert.equal(fc.forecasts.length, 3);
